@@ -2,35 +2,33 @@
 <html lang="zh-TW">
 <head>
     <!-- ================================================================= -->
-    <!-- 台北捷運周邊大型活動圖卡 v6 (長官純查詢版 - 手機＋電腦雙架構) -->
-    <!-- 極簡唯讀介面、行動優先可收合篩選、字體縮放、自動同步內建快照與 JSON -->
+    <!-- 台北捷運周邊大型活動圖卡 v6 -->
+    <!-- 支援動態讀取 捷運車站活動彙整v1.xlsx、七大活頁簿場域篩選、四大活動類型、期程/月份下拉切換 -->
     <!-- ================================================================= -->
     <meta charset="UTF-8">
-    <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
-    <title>台北捷運周邊大型活動圖卡 v6 - 查詢版</title>
-
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>台北捷運周邊大型活動圖卡 v6 - 活頁簿動態載入儀表板</title>
+    
     <!-- Tailwind CSS CDN -->
     <script src="https://cdn.tailwindcss.com"></script>
     <!-- FontAwesome Icon 圖示庫 -->
     <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css">
+    <!-- SheetJS (xlsx) Excel 解析工具 -->
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/xlsx/0.18.5/xlsx.full.min.js"></script>
+    <!-- html2pdf.js PDF 匯出工具 -->
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/html2pdf.js/0.10.1/html2pdf.bundle.min.js"></script>
 
     <style>
         @import url('https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800;900&family=Noto+Sans+TC:wght@400;500;700;900&display=swap');
-
-        html {
-            scroll-behavior: smooth;
-            -webkit-tap-highlight-color: transparent;
-        }
-
+        
         body {
             font-family: 'Inter', 'Noto Sans TC', -apple-system, BlinkMacSystemFont, sans-serif;
             background-color: #F8FAFC;
         }
 
-        .glass-bar {
+        .glass-header {
             background: rgba(255, 255, 255, 0.96);
             backdrop-filter: blur(12px);
-            -webkit-backdrop-filter: blur(12px);
         }
 
         .hide-scrollbar::-webkit-scrollbar {
@@ -41,6 +39,11 @@
             scrollbar-width: none;
         }
 
+        .drag-overlay {
+            border: 3px dashed #0284c7;
+            background: rgba(240, 249, 255, 0.95);
+        }
+    
         /* 字體大小即時縮放切換樣式 */
         html.font-sm { font-size: 14px; }
         html.font-md { font-size: 16px; }
@@ -49,189 +52,199 @@
 
         html.font-lg .timeline-card-title { font-size: 1.15rem !important; }
         html.font-xl .timeline-card-title { font-size: 1.3rem !important; }
+
     </style>
 </head>
-<body class="text-slate-800 min-h-screen flex flex-col antialiased pb-20">
+<body class="text-slate-800 min-h-screen flex flex-col antialiased pb-16">
 
-    <!-- 頂部品牌標題列 (電腦版與手機版皆精簡不佔高度) -->
-    <header class="bg-white border-b border-slate-200/90 px-4 lg:px-8 py-3 lg:py-3.5">
-        <div class="max-w-7xl mx-auto flex items-center justify-between gap-3">
-            <!-- Logo & 標題 -->
-            <div class="flex items-center gap-2.5 sm:gap-3 min-w-0">
-                <div class="w-9 h-9 sm:w-11 sm:h-11 shrink-0 rounded-xl sm:rounded-2xl bg-cyan-700 flex items-center justify-center text-white font-black text-base sm:text-xl shadow-md shadow-cyan-700/20">
+    <!-- 全螢幕拖曳上傳提示遮罩 (Drag & Drop Overlay) -->
+    <div id="dropOverlay" class="fixed inset-0 z-50 drag-overlay flex flex-col items-center justify-center p-6 transition-all duration-200 hidden">
+        <div class="bg-white p-8 rounded-3xl shadow-2xl border border-sky-300 text-center max-w-md w-full animate-bounce">
+            <i class="fa-solid fa-file-excel text-5xl text-emerald-600 mb-4"></i>
+            <h3 class="text-xl font-black text-slate-900 mb-2">放開以載入 Excel 檔案</h3>
+            <p class="text-xs text-slate-500">支援【捷運車站活動彙整v1.xlsx】自動辨識 7 大活頁簿工作表！</p>
+        </div>
+    </div>
+
+    <!-- 頂部導覽列 (Header & Global Actions) -->
+    <header class="sticky top-0 z-40 glass-header border-b border-slate-200/90 shadow-xs px-4 lg:px-8 py-3.5">
+        <div class="max-w-7xl mx-auto flex flex-wrap items-center justify-between gap-4">
+            
+            <!-- Logo & 系統標題 -->
+            <div class="flex items-center gap-3">
+                <div class="w-11 h-11 rounded-2xl bg-cyan-700 flex items-center justify-center text-white font-black text-xl shadow-md shadow-cyan-700/25">
                     <i class="fa-solid fa-train-subway text-white"></i>
                 </div>
-                <div class="min-w-0">
-                    <div class="flex items-center gap-1.5 sm:gap-2 flex-wrap">
-                        <h1 class="font-black text-base sm:text-lg lg:text-xl text-slate-900 tracking-tight truncate">
+                <div>
+                    <div class="flex items-center gap-2">
+                        <h1 class="font-black text-lg lg:text-xl text-slate-900 tracking-tight flex items-center gap-2">
                             台北捷運周邊大型活動圖卡
                         </h1>
-                        <span class="text-[10px] sm:text-[11px] bg-cyan-100 text-cyan-800 font-extrabold px-2 py-0.5 rounded-full border border-cyan-200 shrink-0">v6 查詢版</span>
+                        <span class="text-[11px] bg-cyan-100 text-cyan-800 font-extrabold px-2 py-0.5 rounded-full border border-cyan-200">v6 活頁簿版</span>
                     </div>
-                    <p class="hidden sm:block text-xs text-slate-500 mt-0.5 truncate">
-                        大巨蛋、小巨蛋、北流北藝、小區市集、大型考試、百貨尾牙全場域完整排程
-                    </p>
+                    <p class="text-xs text-slate-500 mt-0.5">大巨蛋、小巨蛋、北流北藝、小區市集、大型考試、百貨尾牙全場域完整排程</p>
                 </div>
             </div>
 
-            <!-- 右側：僅保留字體大小切換 -->
-            <div class="flex items-center bg-slate-100 border border-slate-200 rounded-xl p-1 gap-0.5 sm:gap-1 shrink-0" title="調整網頁字體大小">
-                <span class="hidden sm:inline-flex text-[11px] font-bold text-slate-500 pl-1.5 pr-0.5 items-center gap-1">
-                    <i class="fa-solid fa-font text-slate-400"></i> 字體:
-                </span>
-                <button class="font-size-btn min-w-[28px] sm:min-w-[30px] px-1.5 sm:px-2 py-1 rounded-lg text-xs font-semibold text-slate-600 hover:bg-white transition" data-size="sm">小</button>
-                <button class="font-size-btn active min-w-[28px] sm:min-w-[30px] px-1.5 sm:px-2 py-1 rounded-lg text-xs font-bold bg-white text-cyan-800 shadow-2xs" data-size="md">中</button>
-                <button class="font-size-btn min-w-[28px] sm:min-w-[30px] px-1.5 sm:px-2 py-1 rounded-lg text-xs font-semibold text-slate-600 hover:bg-white transition" data-size="lg">大</button>
-                <button class="font-size-btn min-w-[32px] sm:min-w-[36px] px-1.5 sm:px-2 py-1 rounded-lg text-xs font-semibold text-slate-600 hover:bg-white transition" data-size="xl">特大</button>
+            <!-- 操作按鈕列 (搜尋、讀取 Excel、匯出、新增) -->
+            <div class="flex flex-wrap items-center gap-2 w-full sm:w-auto">
+                
+                <!-- 字體大小切換選項 -->
+                <div class="flex items-center bg-slate-100 border border-slate-200 rounded-xl p-1 gap-1" title="調整網頁字體大小">
+                    <span class="text-[11px] font-bold text-slate-500 pl-1.5 pr-0.5 flex items-center gap-1">
+                        <i class="fa-solid fa-font text-slate-400"></i> 字體:
+                    </span>
+                    <button class="font-size-btn px-2 py-0.5 rounded-lg text-xs font-semibold text-slate-600 hover:bg-white transition" data-size="sm">小</button>
+                    <button class="font-size-btn active px-2 py-0.5 rounded-lg text-xs font-bold bg-white text-cyan-800 shadow-2xs" data-size="md">中</button>
+                    <button class="font-size-btn px-2 py-0.5 rounded-lg text-xs font-semibold text-slate-600 hover:bg-white transition" data-size="lg">大</button>
+                    <button class="font-size-btn px-2 py-0.5 rounded-lg text-xs font-semibold text-slate-600 hover:bg-white transition" data-size="xl">特大</button>
+                </div>
+
+                <!-- 關鍵字搜尋 -->
+                <div class="relative flex-1 sm:w-60">
+                    <i class="fa-solid fa-magnifying-glass absolute left-3 top-1/2 -translate-y-1/2 text-slate-400 text-xs"></i>
+                    <input type="text" id="searchInput" placeholder="搜尋活動、藝人、捷運站..." class="w-full bg-slate-100 border border-slate-200 text-xs rounded-xl pl-9 pr-3 py-2 focus:outline-none focus:border-cyan-600 focus:bg-white text-slate-800 placeholder-slate-400 transition">
+                </div>
+
+                <!-- 隱藏的檔案上傳輸入框 (保留以供拖曳解析) -->
+                <input type="file" id="excelFileInput" accept=".xlsx, .xls" class="hidden">
+
+                <!-- 匯出 Excel 按鈕 -->
+                <button id="exportExcelBtn" class="px-3.5 py-2 text-xs bg-teal-700 hover:bg-teal-800 text-white font-bold rounded-xl shadow-xs transition flex items-center gap-1.5 whitespace-nowrap" title="將目前篩選活動匯出為 Excel 活頁簿">
+                    <i class="fa-solid fa-download"></i> 匯出 Excel
+                </button>
+
+                <!-- 匯出 PDF 按鈕 -->
+                <button id="exportPdfBtn" class="px-3.5 py-2 text-xs bg-rose-700 hover:bg-rose-800 text-white font-bold rounded-xl shadow-xs transition flex items-center gap-1.5 whitespace-nowrap" title="依照目前篩選結果產出 PDF 疏導報表">
+                    <i class="fa-solid fa-file-pdf"></i> 匯出 PDF
+                </button>
+
+                <!-- 新增活動按鈕 -->
+                <button id="addEventBtn" class="px-3.5 py-2 text-xs bg-cyan-700 hover:bg-cyan-800 text-white font-bold rounded-xl shadow-xs transition flex items-center gap-1.5 whitespace-nowrap">
+                    <i class="fa-solid fa-plus"></i> 新增活動
+                </button>
+
+                <!-- 重置篩選按鈕 -->
+                <button id="resetFilters" class="p-2 text-xs text-slate-400 hover:text-slate-600 hover:bg-slate-100 rounded-xl transition" title="重置全部過濾條件">
+                    <i class="fa-solid fa-rotate-left text-sm"></i>
+                </button>
             </div>
         </div>
     </header>
 
-    <!-- 黏性搜尋與快速操作列 (手機捲動時只固定這一行，不遮擋閱讀空間) -->
-    <div class="sticky top-0 z-30 glass-bar border-b border-slate-200/80 shadow-2xs px-4 lg:px-8 py-2.5">
-        <div class="max-w-7xl mx-auto flex items-center gap-2">
-            <!-- 關鍵字搜尋 -->
-            <div class="relative flex-1">
-                <i class="fa-solid fa-magnifying-glass absolute left-3.5 top-1/2 -translate-y-1/2 text-slate-400 text-xs"></i>
-                <input
-                    type="search"
-                    id="searchInput"
-                    placeholder="搜尋活動名稱、藝人、捷運站..."
-                    class="w-full bg-slate-100 border border-slate-200 text-sm sm:text-xs rounded-xl pl-9 pr-9 py-2 sm:py-2.5 focus:outline-none focus:border-cyan-600 focus:bg-white text-slate-800 placeholder-slate-400 transition"
-                >
-                <button id="clearSearchBtn" type="button" class="hidden absolute right-2.5 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-600 p-1" aria-label="清除搜尋">
-                    <i class="fa-solid fa-circle-xmark text-sm"></i>
-                </button>
-            </div>
+    <main class="flex-1 max-w-7xl w-full mx-auto p-4 sm:p-6 lg:p-8 space-y-5">
 
-            <!-- 手機版：進階篩選展開按鈕 (電腦版隱藏，因電腦版預設展開) -->
-            <button
-                id="toggleFilterBtn"
-                type="button"
-                class="lg:hidden px-3.5 py-2 rounded-xl text-xs font-bold border border-slate-200 bg-white text-slate-700 hover:bg-slate-50 active:bg-slate-100 transition flex items-center gap-1.5 shrink-0 shadow-2xs"
-                aria-expanded="false"
-                aria-controls="advancedFiltersPanel"
-            >
-                <i class="fa-solid fa-sliders text-cyan-700"></i>
-                <span>篩選</span>
-                <span id="activeFilterCountBadge" class="hidden bg-cyan-700 text-white text-[10px] font-black px-1.5 py-0.2 rounded-full">0</span>
-                <i id="toggleFilterChevron" class="fa-solid fa-chevron-down text-[10px] text-slate-400 transition-transform duration-200"></i>
-            </button>
-
-            <!-- 重置篩選按鈕 -->
-            <button
-                id="resetFilters"
-                type="button"
-                class="px-3 py-2 text-xs font-bold text-slate-500 hover:text-slate-800 bg-slate-100 hover:bg-slate-200/80 rounded-xl transition flex items-center gap-1 shrink-0"
-                title="重置全部篩選條件"
-            >
-                <i class="fa-solid fa-rotate-left"></i>
-                <span class="hidden sm:inline">重置</span>
-            </button>
-        </div>
-    </div>
-
-    <main class="flex-1 max-w-7xl w-full mx-auto px-3 sm:px-6 lg:px-8 pt-3 sm:pt-5 space-y-3 sm:space-y-4">
-
-        <!-- 資料更新狀態列 (極簡長官版：顯示更新時間與符合場次) -->
-        <div id="statusBanner" class="bg-gradient-to-r from-sky-50 via-cyan-50 to-emerald-50 border border-cyan-200/80 rounded-2xl px-3.5 py-2.5 sm:px-4 sm:py-3 flex flex-wrap items-center justify-between gap-2 text-xs shadow-2xs">
-            <div class="flex items-center gap-2">
-                <span class="flex h-2.5 w-2.5 relative shrink-0">
+        <!-- 資料來源與狀態列 (Data Source Status Banner) -->
+        <div id="statusBanner" class="bg-gradient-to-r from-sky-50 via-cyan-50 to-emerald-50 border border-cyan-200/80 rounded-2xl p-3.5 flex flex-wrap items-center justify-between gap-3 text-xs shadow-xs">
+            <div class="flex items-center gap-2.5">
+                <span class="flex h-3 w-3 relative">
                     <span class="animate-ping absolute inline-flex h-full w-full rounded-full bg-emerald-400 opacity-75"></span>
-                    <span class="relative inline-flex rounded-full h-2.5 w-2.5 bg-emerald-500"></span>
+                    <span class="relative inline-flex rounded-full h-3 w-3 bg-emerald-500"></span>
                 </span>
-                <span class="font-bold text-slate-700">
-                    共 <span id="totalEventsCount" class="font-extrabold text-slate-900">0</span> 筆活動排程
-                    <span class="mx-1 text-slate-300">|</span>
-                    目前符合：<strong id="filteredCountBadge" class="text-cyan-900 font-black text-sm">0</strong> 場
+                <span class="font-bold text-slate-700" id="dataSourceText">
+                    資料來源：<strong class="text-cyan-900 font-extrabold">捷運車站活動彙整v1.xlsx</strong> (7 大活頁簿場域，共 <span id="totalEventsCount">138</span> 筆活動排程，目前符合篩選：<strong id="filteredCountBadge" class="text-cyan-900 font-black">138</strong> 場)
                 </span>
             </div>
-            <div class="flex items-center gap-1.5 text-[11px] text-slate-500 bg-white/80 px-2.5 py-1 rounded-lg border border-slate-200/80">
-                <i class="fa-regular fa-clock text-cyan-600"></i>
-                <span>資料更新：<strong id="lastUpdatedText" class="text-slate-700 font-bold">--</strong></span>
+            <div class="flex flex-wrap items-center gap-2 text-slate-500">
+                <!-- 排序方式切換 -->
+                <label class="inline-flex items-center gap-1.5 text-[11px] text-slate-600 bg-white px-2.5 py-1 rounded-lg border border-cyan-200/90 shadow-2xs">
+                    <i class="fa-solid fa-arrow-down-wide-short text-cyan-700"></i>
+                    <span class="font-bold text-slate-500">排序:</span>
+                    <select id="sortSelect" class="bg-transparent text-xs font-bold text-slate-800 focus:outline-none cursor-pointer pr-1">
+                        <option value="date_asc">日期由近到遠</option>
+                        <option value="headcount_desc">人數由多到少</option>
+                        <option value="headcount_asc">人數由少到多</option>
+                    </select>
+                </label>
+                <span class="text-[11px] bg-white/80 px-2 py-0.5 rounded-md border border-slate-200 flex items-center gap-1">
+                    <i class="fa-solid fa-cloud-arrow-down text-cyan-600"></i>
+                    <span id="dataStatusBadge">自動讀取活頁簿成功</span>
+                </span>
+                <span class="text-[11px] hidden sm:inline text-slate-400">| 可隨時拖曳最新 .xlsx 至頁面更新</span>
             </div>
         </div>
 
-        <!-- 主要場域快速切換 (手機版單列橫向滑動，電腦版完整換行) -->
-        <section class="bg-white px-3.5 py-3 sm:p-4 rounded-2xl border border-slate-200 shadow-2xs space-y-3">
+        <!-- 多維度篩選器主區塊 (Multi-variable Filter System) -->
+        <div class="bg-white p-4 sm:p-5 rounded-2xl border border-slate-200 shadow-xs space-y-4">
+            
+            <!-- 篩選器列 1: 主要場域與站點 (要對應活頁簿) -->
             <div class="space-y-2">
                 <div class="flex items-center justify-between">
                     <span class="text-xs font-black text-slate-800 flex items-center gap-1.5">
-                        <i class="fa-solid fa-location-dot text-cyan-700"></i> 主要場域
+                        <i class="fa-solid fa-location-dot text-cyan-700"></i> 主要場域與站點：
                     </span>
-                    <span class="text-[11px] text-slate-400">
-                        <span class="lg:hidden">左右滑動 ‧ 可多選</span>
-                        <span class="hidden lg:inline">可多選點擊切換</span>
-                    </span>
+                    <span class="text-[11px] text-slate-400">可多選點擊切換</span>
                 </div>
-
-                <div class="flex lg:flex-wrap items-center gap-2 overflow-x-auto lg:overflow-visible hide-scrollbar pb-0.5 -mx-1 px-1" id="sheetTabsContainer">
-                    <button class="sheet-tab active px-3.5 py-2 lg:py-1.5 rounded-xl text-xs font-bold whitespace-nowrap transition bg-slate-900 text-white shadow-xs shrink-0" data-sheet="all">
-                        <i class="fa-solid fa-layer-group"></i> 全部場域 <span class="tab-count ml-1 opacity-80">(0)</span>
+                
+                <div class="flex flex-wrap items-center gap-2" id="sheetTabsContainer">
+                    <button class="sheet-tab active px-3.5 py-1.5 rounded-xl text-xs font-bold whitespace-nowrap transition bg-slate-900 text-white shadow-xs" data-sheet="all">
+                        <i class="fa-solid fa-layer-group"></i> 全部場域 <span class="tab-count ml-1 opacity-80">(138)</span>
                     </button>
-                    <button class="sheet-tab px-3.5 py-2 lg:py-1.5 rounded-xl text-xs font-semibold whitespace-nowrap transition bg-slate-100 text-slate-600 hover:bg-slate-200 shrink-0" data-sheet="大巨蛋">
-                        🏛️ 大巨蛋 <span class="tab-count ml-1 opacity-80">(0)</span>
+                    <button class="sheet-tab px-3.5 py-1.5 rounded-xl text-xs font-semibold whitespace-nowrap transition bg-slate-100 text-slate-600 hover:bg-slate-200" data-sheet="小區市集">
+                        🛍️ 小區市集 <span class="tab-count ml-1 opacity-80">(29)</span>
                     </button>
-                    <button class="sheet-tab px-3.5 py-2 lg:py-1.5 rounded-xl text-xs font-semibold whitespace-nowrap transition bg-slate-100 text-slate-600 hover:bg-slate-200 shrink-0" data-sheet="台北小巨蛋">
-                        🏟️ 台北小巨蛋 <span class="tab-count ml-1 opacity-80">(0)</span>
+                    <button class="sheet-tab px-3.5 py-1.5 rounded-xl text-xs font-semibold whitespace-nowrap transition bg-slate-100 text-slate-600 hover:bg-slate-200" data-sheet="北流北藝活動">
+                        🎭 北流北藝活動 <span class="tab-count ml-1 opacity-80">(57)</span>
                     </button>
-                    <button class="sheet-tab px-3.5 py-2 lg:py-1.5 rounded-xl text-xs font-semibold whitespace-nowrap transition bg-slate-100 text-slate-600 hover:bg-slate-200 shrink-0" data-sheet="北流北藝活動">
-                        🎭 北流北藝活動 <span class="tab-count ml-1 opacity-80">(0)</span>
+                    <button class="sheet-tab px-3.5 py-1.5 rounded-xl text-xs font-semibold whitespace-nowrap transition bg-slate-100 text-slate-600 hover:bg-slate-200" data-sheet="台北小巨蛋">
+                        🏟️ 台北小巨蛋 <span class="tab-count ml-1 opacity-80">(18)</span>
                     </button>
-                    <button class="sheet-tab px-3.5 py-2 lg:py-1.5 rounded-xl text-xs font-semibold whitespace-nowrap transition bg-slate-100 text-slate-600 hover:bg-slate-200 shrink-0" data-sheet="小區市集">
-                        🛍️ 小區市集 <span class="tab-count ml-1 opacity-80">(0)</span>
+                    <button class="sheet-tab px-3.5 py-1.5 rounded-xl text-xs font-semibold whitespace-nowrap transition bg-slate-100 text-slate-600 hover:bg-slate-200" data-sheet="大巨蛋">
+                        🏛️ 大巨蛋 <span class="tab-count ml-1 opacity-80">(9)</span>
                     </button>
-                    <button class="sheet-tab px-3.5 py-2 lg:py-1.5 rounded-xl text-xs font-semibold whitespace-nowrap transition bg-slate-100 text-slate-600 hover:bg-slate-200 shrink-0" data-sheet="校園活動與學期考試">
-                        🎓 校園活動與學期考試 <span class="tab-count ml-1 opacity-80">(0)</span>
+                    <button class="sheet-tab px-3.5 py-1.5 rounded-xl text-xs font-semibold whitespace-nowrap transition bg-slate-100 text-slate-600 hover:bg-slate-200" data-sheet="校園活動與學期考試">
+                        🎓 校園活動與學期考試 <span class="tab-count ml-1 opacity-80">(9)</span>
                     </button>
-                    <button class="sheet-tab px-3.5 py-2 lg:py-1.5 rounded-xl text-xs font-semibold whitespace-nowrap transition bg-slate-100 text-slate-600 hover:bg-slate-200 shrink-0" data-sheet="百貨周年慶、尾牙春酒員工日">
-                        🏬 百貨周年慶、尾牙春酒員工日 <span class="tab-count ml-1 opacity-80">(0)</span>
+                    <button class="sheet-tab px-3.5 py-1.5 rounded-xl text-xs font-semibold whitespace-nowrap transition bg-slate-100 text-slate-600 hover:bg-slate-200" data-sheet="百貨周年慶、尾牙春酒員工日">
+                        🏬 百貨周年慶、尾牙春酒員工日 <span class="tab-count ml-1 opacity-80">(7)</span>
                     </button>
-                    <button class="sheet-tab px-3.5 py-2 lg:py-1.5 rounded-xl text-xs font-semibold whitespace-nowrap transition bg-slate-100 text-slate-600 hover:bg-slate-200 shrink-0" data-sheet="升學、國考">
-                        ✍️ 升學、國考 <span class="tab-count ml-1 opacity-80">(0)</span>
+                    <button class="sheet-tab px-3.5 py-1.5 rounded-xl text-xs font-semibold whitespace-nowrap transition bg-slate-100 text-slate-600 hover:bg-slate-200" data-sheet="升學、國考">
+                        ✍️ 升學、國考 <span class="tab-count ml-1 opacity-80">(9)</span>
                     </button>
                 </div>
             </div>
 
-            <!-- 手機版已套用條件摘要 (當進階篩選收合且有套用條件時顯示) -->
-            <div id="activeFilterSummaryBar" class="hidden lg:hidden pt-2 border-t border-slate-100 flex flex-wrap items-center gap-1.5 text-[11px]">
-                <span class="text-slate-400 font-bold">已篩選：</span>
-                <div id="activeFilterChips" class="flex flex-wrap items-center gap-1.5"></div>
-            </div>
+            <div class="h-px bg-slate-100"></div>
 
-            <!-- 進階多維度篩選器 (手機預設收合，電腦版永遠展開) -->
-            <div id="advancedFiltersPanel" class="hidden lg:block pt-3 border-t border-slate-100 space-y-4">
-                <div class="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-4">
-
-                    <!-- 1. 活動類型 -->
-                    <div>
-                        <label class="text-[11px] font-bold text-slate-500 block mb-1.5 flex items-center gap-1">
-                            <i class="fa-solid fa-tag text-cyan-600"></i> 活動類型
-                        </label>
-                        <div class="flex flex-wrap gap-1.5">
-                            <button class="filter-type active text-xs px-2.5 py-1.5 lg:py-1 rounded-lg bg-cyan-50 text-cyan-700 font-bold border border-cyan-200" data-type="all">全部</button>
-                            <button class="filter-type text-xs px-2.5 py-1.5 lg:py-1 rounded-lg bg-slate-100 text-slate-600 border border-slate-200 hover:bg-slate-200" data-type="baseball">⚾ 棒球賽事</button>
-                            <button class="filter-type text-xs px-2.5 py-1.5 lg:py-1 rounded-lg bg-slate-100 text-slate-600 border border-slate-200 hover:bg-slate-200" data-type="concert">🎵 演唱會</button>
-                            <button class="filter-type text-xs px-2.5 py-1.5 lg:py-1 rounded-lg bg-slate-100 text-slate-600 border border-slate-200 hover:bg-slate-200" data-type="exam">✍️ 考試(學期、國考)</button>
-                            <button class="filter-type text-xs px-2.5 py-1.5 lg:py-1 rounded-lg bg-slate-100 text-slate-600 border border-slate-200 hover:bg-slate-200" data-type="other">🎨 其他(展演/跨年等)</button>
-                        </div>
+            <!-- 篩選器列 2: 活動類型、受影響捷運路線、月份期程、時段型態 -->
+            <div class="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-4">
+                
+                <!-- 1. 活動類型 (依第4項要求調整) -->
+                <div>
+                    <label class="text-[11px] font-bold text-slate-500 block mb-1.5 flex items-center gap-1">
+                        <i class="fa-solid fa-tag text-cyan-600"></i> 活動類型 (四大分類)
+                    </label>
+                    <div class="flex flex-wrap gap-1">
+                        <button class="filter-type active text-xs px-2.5 py-1 rounded-lg bg-cyan-50 text-cyan-700 font-bold border border-cyan-200" data-type="all">全部</button>
+                        <button class="filter-type text-xs px-2.5 py-1 rounded-lg bg-slate-100 text-slate-600 border border-slate-200 hover:bg-slate-200" data-type="baseball">⚾ 棒球賽事</button>
+                        <button class="filter-type text-xs px-2.5 py-1 rounded-lg bg-slate-100 text-slate-600 border border-slate-200 hover:bg-slate-200" data-type="concert">🎵 演唱會</button>
+                        <button class="filter-type text-xs px-2.5 py-1 rounded-lg bg-slate-100 text-slate-600 border border-slate-200 hover:bg-slate-200" data-type="exam">✍️ 考試(學期、國考)</button>
+                        <button class="filter-type text-xs px-2.5 py-1 rounded-lg bg-slate-100 text-slate-600 border border-slate-200 hover:bg-slate-200" data-type="other">🎨 其他(展演/跨年等)</button>
                     </div>
+                </div>
 
-                    <!-- 2. 月份期程 -->
-                    <div>
-                        <label class="text-[11px] font-bold text-slate-500 block mb-1.5 flex items-center gap-1">
+                <!-- 2. 月份期程 (依第5項要求調整：全部 / 各月份下拉 / 上半年 / 暑假 / 下半年 / 寒假) -->
+                <div>
+                    <label class="text-[11px] font-bold text-slate-500 block mb-1.5 flex items-center justify-between">
+                        <span class="flex items-center gap-1">
                             <i class="fa-solid fa-calendar-week text-cyan-600"></i> 月份期程
-                        </label>
-                        <div class="space-y-2">
-                            <div class="flex flex-wrap gap-1.5">
-                                <button class="filter-period active text-xs px-2.5 py-1.5 lg:py-0.5 rounded-lg bg-cyan-50 text-cyan-700 font-bold border border-cyan-200" data-period="all">全部</button>
-                                <button class="filter-period text-xs px-2.5 py-1.5 lg:py-0.5 rounded-lg bg-slate-100 text-slate-600 border border-slate-200 hover:bg-slate-200" data-period="h1">上半年(3~6月)</button>
-                                <button class="filter-period text-xs px-2.5 py-1.5 lg:py-0.5 rounded-lg bg-slate-100 text-slate-600 border border-slate-200 hover:bg-slate-200" data-period="summer">暑假(7~8月)</button>
-                                <button class="filter-period text-xs px-2.5 py-1.5 lg:py-0.5 rounded-lg bg-slate-100 text-slate-600 border border-slate-200 hover:bg-slate-200" data-period="h2">下半年(9~12月)</button>
-                                <button class="filter-period text-xs px-2.5 py-1.5 lg:py-0.5 rounded-lg bg-slate-100 text-slate-600 border border-slate-200 hover:bg-slate-200" data-period="winter">寒假(1~2月)</button>
-                            </div>
-                            <select id="monthSelect" class="w-full bg-slate-50 border border-slate-200 text-xs text-slate-700 rounded-lg px-2.5 py-2 lg:py-1.5 font-semibold focus:outline-none focus:border-cyan-600 focus:bg-white cursor-pointer">
-                                <option value="all">📅 各月份選擇 (全部月份)</option>
+                        </span>
+                    </label>
+                    
+                    <div class="space-y-1.5">
+                        <!-- 快速期程標籤 -->
+                        <div class="flex flex-wrap gap-1">
+                            <button class="filter-period active text-xs px-2 py-0.5 rounded-lg bg-cyan-50 text-cyan-700 font-bold border border-cyan-200" data-period="all">全部</button>
+                            <button class="filter-period text-xs px-2 py-0.5 rounded-lg bg-slate-100 text-slate-600 border border-slate-200 hover:bg-slate-200" data-period="h1">上半年(3~6月)</button>
+                            <button class="filter-period text-xs px-2 py-0.5 rounded-lg bg-slate-100 text-slate-600 border border-slate-200 hover:bg-slate-200" data-period="summer">暑假(7~8月)</button>
+                            <button class="filter-period text-xs px-2 py-0.5 rounded-lg bg-slate-100 text-slate-600 border border-slate-200 hover:bg-slate-200" data-period="h2">下半年(9~12月)</button>
+                            <button class="filter-period text-xs px-2 py-0.5 rounded-lg bg-slate-100 text-slate-600 border border-slate-200 hover:bg-slate-200" data-period="winter">寒假(1~2月)</button>
+                        </div>
+                        
+                        <!-- 下拉式各月份選擇 -->
+                        <div class="relative">
+                            <select id="monthSelect" class="w-full bg-slate-50 border border-slate-200 text-xs text-slate-700 rounded-lg px-2.5 py-1 font-semibold focus:outline-none focus:border-cyan-600 focus:bg-white cursor-pointer">
+                                <option value="all">📅 各月份選擇 (下拉式切換全部月份)</option>
                                 <option value="1">1月 (寒假)</option>
                                 <option value="2">2月 (寒假/春節)</option>
                                 <option value="3">3月 (上半年)</option>
@@ -247,88 +260,155 @@
                             </select>
                         </div>
                     </div>
+                </div>
 
-                    <!-- 3. 受影響捷運路線 -->
-                    <div>
-                        <label class="text-[11px] font-bold text-slate-500 block mb-1.5 flex items-center gap-1">
-                            <i class="fa-solid fa-route text-cyan-600"></i> 受影響捷運路線
-                        </label>
-                        <div class="flex flex-wrap gap-1.5">
-                            <button class="filter-mrtline active text-xs px-2.5 py-1.5 lg:py-1 rounded-lg bg-cyan-50 text-cyan-700 font-bold border border-cyan-200" data-line="all">全部路線</button>
-                            <button class="filter-mrtline text-xs px-2.5 py-1.5 lg:py-1 rounded-lg bg-slate-100 text-slate-600 border border-slate-200 hover:bg-slate-200 flex items-center gap-1" data-line="BL">
-                                <span class="w-2.5 h-2.5 rounded-full bg-[#0070BD] inline-block"></span>板南線
-                            </button>
-                            <button class="filter-mrtline text-xs px-2.5 py-1.5 lg:py-1 rounded-lg bg-slate-100 text-slate-600 border border-slate-200 hover:bg-slate-200 flex items-center gap-1" data-line="G">
-                                <span class="w-2.5 h-2.5 rounded-full bg-[#008659] inline-block"></span>松山新店線
-                            </button>
-                            <button class="filter-mrtline text-xs px-2.5 py-1.5 lg:py-1 rounded-lg bg-slate-100 text-slate-600 border border-slate-200 hover:bg-slate-200 flex items-center gap-1" data-line="R">
-                                <span class="w-2.5 h-2.5 rounded-full bg-[#E3002C] inline-block"></span>淡水信義線
-                            </button>
-                            <button class="filter-mrtline text-xs px-2.5 py-1.5 lg:py-1 rounded-lg bg-slate-100 text-slate-600 border border-slate-200 hover:bg-slate-200 flex items-center gap-1" data-line="BR">
-                                <span class="w-2.5 h-2.5 rounded-full bg-[#C48C31] inline-block"></span>文湖線
-                            </button>
-                            <button class="filter-mrtline text-xs px-2.5 py-1.5 lg:py-1 rounded-lg bg-slate-100 text-slate-600 border border-slate-200 hover:bg-slate-200 flex items-center gap-1" data-line="O">
-                                <span class="w-2.5 h-2.5 rounded-full bg-[#F8B61C] inline-block"></span>中和新蘆線
-                            </button>
-                        </div>
-                    </div>
-
-                    <!-- 4. 時段型態 -->
-                    <div>
-                        <label class="text-[11px] font-bold text-slate-500 block mb-1.5 flex items-center gap-1">
-                            <i class="fa-regular fa-clock text-cyan-600"></i> 時段型態
-                        </label>
-                        <div class="flex flex-wrap gap-1.5">
-                            <button class="filter-daytype active text-xs px-3 py-1.5 lg:py-1 rounded-lg bg-cyan-50 text-cyan-700 font-bold border border-cyan-200" data-daytype="all">全部時段</button>
-                            <button class="filter-daytype text-xs px-3 py-1.5 lg:py-1 rounded-lg bg-slate-100 text-slate-600 border border-slate-200 hover:bg-slate-200" data-daytype="weekday">平日 (週間)</button>
-                            <button class="filter-daytype text-xs px-3 py-1.5 lg:py-1 rounded-lg bg-slate-100 text-slate-600 border border-slate-200 hover:bg-slate-200" data-daytype="weekend">假日 (週末)</button>
-                        </div>
+                <!-- 3. 受影響捷運路線 -->
+                <div>
+                    <label class="text-[11px] font-bold text-slate-500 block mb-1.5 flex items-center gap-1">
+                        <i class="fa-solid fa-route text-cyan-600"></i> 受影響捷運路線
+                    </label>
+                    <div class="flex flex-wrap gap-1">
+                        <button class="filter-mrtline active text-xs px-2 py-1 rounded-lg bg-cyan-50 text-cyan-700 font-bold border border-cyan-200" data-line="all">全部路線</button>
+                        <button class="filter-mrtline text-xs px-2 py-1 rounded-lg bg-slate-100 text-slate-600 border border-slate-200 hover:bg-slate-200 flex items-center gap-1" data-line="BL">
+                            <span class="w-2.5 h-2.5 rounded-full bg-[#0070BD] inline-block"></span>板南線
+                        </button>
+                        <button class="filter-mrtline text-xs px-2 py-1 rounded-lg bg-slate-100 text-slate-600 border border-slate-200 hover:bg-slate-200 flex items-center gap-1" data-line="G">
+                            <span class="w-2.5 h-2.5 rounded-full bg-[#008659] inline-block"></span>松山新店線
+                        </button>
+                        <button class="filter-mrtline text-xs px-2 py-1 rounded-lg bg-slate-100 text-slate-600 border border-slate-200 hover:bg-slate-200 flex items-center gap-1" data-line="R">
+                            <span class="w-2.5 h-2.5 rounded-full bg-[#E3002C] inline-block"></span>淡水信義線
+                        </button>
+                        <button class="filter-mrtline text-xs px-2 py-1 rounded-lg bg-slate-100 text-slate-600 border border-slate-200 hover:bg-slate-200 flex items-center gap-1" data-line="BR">
+                            <span class="w-2.5 h-2.5 rounded-full bg-[#C48C31] inline-block"></span>文湖線
+                        </button>
+                        <button class="filter-mrtline text-xs px-2 py-1 rounded-lg bg-slate-100 text-slate-600 border border-slate-200 hover:bg-slate-200 flex items-center gap-1" data-line="O">
+                            <span class="w-2.5 h-2.5 rounded-full bg-[#F8B61C] inline-block"></span>中和新蘆線
+                        </button>
                     </div>
                 </div>
 
-                <!-- 手機版收合確認鈕 -->
-                <div class="lg:hidden flex justify-end pt-1">
-                    <button id="collapseFilterDoneBtn" type="button" class="w-full sm:w-auto px-5 py-2.5 bg-cyan-700 hover:bg-cyan-800 text-white text-xs font-bold rounded-xl shadow-xs transition">
-                        套用並查看活動結果
-                    </button>
+                <!-- 4. 時段型態 (週間 / 週末) -->
+                <div>
+                    <label class="text-[11px] font-bold text-slate-500 block mb-1.5 flex items-center gap-1">
+                        <i class="fa-regular fa-clock text-cyan-600"></i> 時段型態
+                    </label>
+                    <div class="flex flex-wrap gap-1">
+                        <button class="filter-daytype active text-xs px-3 py-1 rounded-lg bg-cyan-50 text-cyan-700 font-bold border border-cyan-200" data-daytype="all">全部時段</button>
+                        <button class="filter-daytype text-xs px-3 py-1 rounded-lg bg-slate-100 text-slate-600 border border-slate-200 hover:bg-slate-200" data-daytype="weekday">平日 (週間)</button>
+                        <button class="filter-daytype text-xs px-3 py-1 rounded-lg bg-slate-100 text-slate-600 border border-slate-200 hover:bg-slate-200" data-daytype="weekend">假日 (週末)</button>
+                    </div>
                 </div>
+
             </div>
-        </section>
+        </div>
 
-        <!-- 活動圖卡列表 -->
+        <!-- 活動圖卡列表呈現區塊 (Cards Timeline Container) -->
         <div class="space-y-3" id="timelineContainer">
             <!-- 圖卡動態渲染於此 -->
         </div>
 
-        <!-- 空資料提示 -->
-        <div id="emptyState" class="hidden bg-white rounded-2xl border border-slate-200 p-10 sm:p-12 text-center space-y-3">
-            <div class="w-14 h-14 rounded-full bg-slate-100 flex items-center justify-center mx-auto text-slate-400 text-2xl">
+        <!-- 空資料提示 (Empty State) -->
+        <div id="emptyState" class="hidden bg-white rounded-2xl border border-slate-200 p-12 text-center space-y-3">
+            <div class="w-16 h-16 rounded-full bg-slate-100 flex items-center justify-center mx-auto text-slate-400 text-2xl">
                 <i class="fa-solid fa-filter-circle-xmark"></i>
             </div>
             <h3 class="text-base font-extrabold text-slate-800">查無符合條件的活動資料</h3>
-            <p class="text-xs text-slate-500 max-w-sm mx-auto">請嘗試放寬篩選條件、清除關鍵字搜尋，或點擊下方按鈕重置條件。</p>
-            <button type="button" onclick="document.getElementById('resetFilters').click()" class="px-4 py-2.5 bg-cyan-700 text-white font-bold text-xs rounded-xl shadow-xs hover:bg-cyan-800 transition">
+            <p class="text-xs text-slate-500 max-w-sm mx-auto">請嘗試放寬篩選條件、清除關鍵字搜尋，或點擊右上角重置篩選按鈕。</p>
+            <button onclick="document.getElementById('resetFilters').click()" class="px-4 py-2 bg-cyan-700 text-white font-bold text-xs rounded-xl shadow-xs hover:bg-cyan-800 transition">
                 重置全部篩選
             </button>
         </div>
+
     </main>
 
-    <!-- 一鍵回頂部浮動按鈕 -->
-    <button
-        id="backToTopBtn"
-        type="button"
-        aria-label="回到頂部"
-        class="hidden fixed bottom-5 right-4 sm:right-6 z-40 w-11 h-11 rounded-full bg-slate-900/90 hover:bg-cyan-700 text-white shadow-lg flex items-center justify-center transition"
-    >
-        <i class="fa-solid fa-arrow-up text-sm"></i>
-    </button>
+    <!-- 新增活動紀錄彈跳視窗 (Add Event Modal) -->
+    <div id="addEventModal" class="fixed inset-0 bg-slate-900/60 backdrop-blur-xs z-50 flex items-center justify-center p-4 hidden">
+        <div class="bg-white rounded-3xl max-w-lg w-full p-6 shadow-2xl border border-slate-200 relative animate-in fade-in zoom-in duration-200">
+            <button id="closeModalBtn" class="absolute top-5 right-5 text-slate-400 hover:text-slate-600 transition">
+                <i class="fa-solid fa-xmark text-lg"></i>
+            </button>
+            <h3 class="font-black text-lg text-slate-900 mb-1 flex items-center gap-2">
+                <i class="fa-solid fa-calendar-plus text-cyan-700"></i> 新增捷運周邊活動紀錄
+            </h3>
+            <p class="text-xs text-slate-500 mb-4">輸入活動資訊，將即時整合並加入對應活頁簿場域</p>
+            
+            <form id="addEventForm" class="space-y-3 text-xs">
+                <div>
+                    <label class="block font-bold text-slate-700 mb-1">活動 / 對戰名稱</label>
+                    <input type="text" id="formTitle" required placeholder="如：中華職棒例行賽 中信兄弟 VS 味全龍" class="w-full bg-slate-50 border border-slate-200 rounded-xl p-2.5 focus:outline-none focus:border-cyan-600 focus:bg-white font-semibold">
+                </div>
+                
+                <div class="grid grid-cols-2 gap-2">
+                    <div>
+                        <label class="block font-bold text-slate-700 mb-1">所屬場域活頁簿</label>
+                        <select id="formSheet" class="w-full bg-slate-50 border border-slate-200 rounded-xl p-2.5 focus:outline-none focus:border-cyan-600 focus:bg-white font-semibold">
+                            <option value="大巨蛋">🏛️ 大巨蛋</option>
+                            <option value="台北小巨蛋">🏟️ 台北小巨蛋</option>
+                            <option value="北流北藝活動">🎭 北流北藝活動</option>
+                            <option value="小區市集">🛍️ 小區市集</option>
+                            <option value="校園活動與學期考試">🎓 校園活動與學期考試</option>
+                            <option value="百貨周年慶、尾牙春酒員工日">🏬 百貨周年慶、尾牙春酒員工日</option>
+                            <option value="升學、國考">✍️ 升學、國考</option>
+                        </select>
+                    </div>
+                    <div>
+                        <label class="block font-bold text-slate-700 mb-1">活動類型 (四大類)</label>
+                        <select id="formType" class="w-full bg-slate-50 border border-slate-200 rounded-xl p-2.5 focus:outline-none focus:border-cyan-600 focus:bg-white font-semibold">
+                            <option value="baseball">⚾ 棒球賽事</option>
+                            <option value="concert">🎵 演唱會</option>
+                            <option value="exam">✍️ 考試(學期、國考)</option>
+                            <option value="other">🎨 其他(展演/跨年等)</option>
+                        </select>
+                    </div>
+                </div>
 
+                <div class="grid grid-cols-2 gap-2">
+                    <div>
+                        <label class="block font-bold text-slate-700 mb-1">日期 (YYYY/MM/DD (星期))</label>
+                        <input type="text" id="formDate" required placeholder="例如：2026/12/20 (日)" class="w-full bg-slate-50 border border-slate-200 rounded-xl p-2.5 focus:outline-none focus:border-cyan-600 focus:bg-white">
+                    </div>
+                    <div>
+                        <label class="block font-bold text-slate-700 mb-1">時間 (含預估散場)</label>
+                        <input type="text" id="formTime" placeholder="例如：18:35-21:40" class="w-full bg-slate-50 border border-slate-200 rounded-xl p-2.5 focus:outline-none focus:border-cyan-600 focus:bg-white">
+                    </div>
+                </div>
+
+                <div class="grid grid-cols-2 gap-2">
+                    <div>
+                        <label class="block font-bold text-slate-700 mb-1">連通捷運站點</label>
+                        <input type="text" id="formStation" required placeholder="例如：捷運國父紀念館站" class="w-full bg-slate-50 border border-slate-200 rounded-xl p-2.5 focus:outline-none focus:border-cyan-600 focus:bg-white">
+                    </div>
+                    <div>
+                        <label class="block font-bold text-slate-700 mb-1">預估人數 (人次數字)</label>
+                        <input type="number" id="formHeadcount" placeholder="例如：35000" class="w-full bg-slate-50 border border-slate-200 rounded-xl p-2.5 focus:outline-none focus:border-cyan-600 focus:bg-white">
+                    </div>
+                </div>
+
+                <div>
+                    <label class="block font-bold text-slate-700 mb-1">活動簡介與疏導備註</label>
+                    <textarea id="formDesc" rows="3" placeholder="請填寫散場管制、主要出口分流動線或特別注意事項..." class="w-full bg-slate-50 border border-slate-200 rounded-xl p-2.5 focus:outline-none focus:border-cyan-600 focus:bg-white"></textarea>
+                </div>
+
+                <div class="flex items-center justify-end gap-2 pt-2">
+                    <button type="button" id="cancelModalBtn" class="px-4 py-2 rounded-xl text-slate-600 hover:bg-slate-100 font-bold transition">取消</button>
+                    <button type="submit" class="px-5 py-2 bg-cyan-700 hover:bg-cyan-800 text-white font-bold rounded-xl shadow-xs transition">確認新增</button>
+                </div>
+            </form>
+        </div>
+    </div>
+
+    <!-- ================================================================= -->
+    <!-- JavaScript 核心邏輯：Excel 解析、多維度過濾、統計計算、匯出 -->
+    <!-- ================================================================= -->
     <script>
-        // 內建資料庫快照 (由 更新網頁活動資料.py 自動同步)
+        // 內建資料庫快照 (由 捷運車站活動彙整v1.xlsx 提取)
         const BUILTIN_EVENTS = [{"sortKey": "20261204-tmc-nahenhui", "sheet": "北流北藝活動", "sheets": ["北流北藝活動"], "month": "12月", "date": "2026/12/04 (五)", "day_type": "weekday", "time": "20:00-22:00", "title": "第二屆北流演唱會學院成果展演《那狠會》ABAO 阿爆 ft. Team 那屋瓦", "venue": "tmc", "type": "concert", "category": "concert", "station": "捷運昆陽站", "headcount": 1800, "desc": "北流 Legacy TERA 演出，22:00散場請注意市民大道八段行人通行與昆陽站動線。", "updated_at": "2026-12-03 11:38"}, {"sortKey": "20261205-school-local", "sheet": "升學、國考", "sheets": ["升學、國考"], "month": "12月", "date": "2026/12/05 (六)", "day_type": "weekend", "time": "08:00-17:30", "title": "115年特種考試地方政府公務人員及離島地區公務人員考試（第一天）", "venue": "school", "type": "exam", "category": "exam", "station": "捷運景美站、捷運木柵站、捷運善導寺站、捷運板橋站、捷運新埔站", "headcount": 18000, "desc": "大型地方特考，雙北考場涵蓋滬江高中（景美站）、木柵高工（木柵站）、成功高中（善導寺站）、板橋高中（板橋站）與致理科大（新埔站），進場與散場期間捷運運量較高。", "updated_at": "2026-11-30 15:50"}, {"sortKey": "20261205-tmc-jannabi", "sheet": "北流北藝活動", "sheets": ["北流北藝活動"], "month": "12月", "date": "2026/12/05 (六)", "day_type": "weekend", "time": "18:00-20:30", "title": "JANNABI 2026 ASIA TOUR FINAL〈SWEAT & STARDUST〉IN TAIPEI", "venue": "tmc", "type": "concert", "category": "concert", "station": "捷運昆陽站", "headcount": 5000, "desc": "韓國樂團北流表演廳滿座演出，20:30散場人潮集中於昆陽站，建議加密板南線班次。", "updated_at": "2026-12-03 11:38"}, {"sortKey": "20261206-school-local", "sheet": "升學、國考", "sheets": ["升學、國考"], "month": "12月", "date": "2026/12/06 (日)", "day_type": "weekend", "time": "08:00-17:30", "title": "115年特種考試地方政府公務人員及離島地區公務人員考試（第二天）", "venue": "school", "type": "exam", "category": "exam", "station": "捷運景美站、捷運木柵站、捷運善導寺站、捷運板橋站、捷運新埔站", "headcount": 16000, "desc": "地方特考第二天（四等及五等考試結束日），傍晚 17:00 後各考場周邊捷運站湧現散場人潮。", "updated_at": "2026-11-30 15:50"}, {"sortKey": "20261206-tmc-iri", "sheet": "北流北藝活動", "sheets": ["北流北藝活動"], "month": "12月", "date": "2026/12/06 (日)", "day_type": "weekend", "time": "19:00-21:00", "title": "iri LIVE IN TAIPEI 2026", "venue": "tmc", "type": "concert", "category": "concert", "station": "捷運昆陽站", "headcount": 1800, "desc": "日本創作女聲北流 Legacy TERA 專場，21:00散場引導觀眾步行至昆陽站。", "updated_at": "2026-12-03 11:38"}, {"sortKey": "20261207-feds_banqiao-anniv", "sheet": "百貨周年慶、尾牙春酒員工日", "sheets": ["百貨周年慶、尾牙春酒員工日"], "month": "12月", "date": "2026/12/07 (一)", "day_type": "weekday", "time": "11:00-22:00", "title": "遠東百貨板橋中山店週年慶（檔期至12/13）", "venue": "feds_banqiao", "type": "exhibit", "category": "other", "station": "捷運板橋站", "headcount": 32000, "desc": "新北板橋商圈週年慶檔期（持續至12/13），鄰近板橋車站三鐵共構樞紐，假日購物人潮多，建議加強板南線與環狀線引導。", "updated_at": "2026-12-07 11:55"}, {"sortKey": "20261207-qsquare-anniv", "sheet": "百貨周年慶、尾牙春酒員工日", "sheets": ["百貨周年慶、尾牙春酒員工日"], "month": "12月", "date": "2026/12/07 (一)", "day_type": "weekday", "time": "11:00-21:30", "title": "台北京站時尚廣場週年慶（檔期至12/15）", "venue": "qsquare", "type": "exhibit", "category": "other", "station": "捷運台北車站", "headcount": 40000, "desc": "台北車站轉運站商圈週年慶（持續至12/15），下班與週末時段旅客與購物人潮交織，需注意地下街連通道疏運。", "updated_at": "2026-12-07 11:55"}, {"sortKey": "20261207-skm_station-anniv", "sheet": "百貨周年慶、尾牙春酒員工日", "sheets": ["百貨周年慶、尾牙春酒員工日"], "month": "12月", "date": "2026/12/07 (一)", "day_type": "weekday", "time": "11:00-21:30", "title": "新光三越台北站前店週年慶（檔期至12/13）", "venue": "skm_station", "type": "exhibit", "category": "other", "station": "捷運台北車站", "headcount": 42000, "desc": "站前商圈週年慶（進行至12/13），下班與週末人流集中，需加強台北車站Z區地下街出口引導。", "updated_at": "2026-12-07 11:55"}, {"sortKey": "20261207-sogo_tianmu-anniv", "sheet": "百貨周年慶、尾牙春酒員工日", "sheets": ["百貨周年慶、尾牙春酒員工日"], "month": "12月", "date": "2026/12/07 (一)", "day_type": "weekday", "time": "11:00-21:30", "title": "遠東SOGO百貨台北天母店週年慶（檔期12/02–12/13）", "venue": "sogo_tianmu", "type": "exhibit", "category": "other", "station": "捷運芝山站", "headcount": 26000, "desc": "天母商圈指標週年慶（12/02–12/13），以區域家庭客群為主，捷運芝山站2號出口接駁車與中山北路車流較大。", "updated_at": "2026-12-07 11:55"}, {"sortKey": "20261209-heping-easl", "sheet": "校園活動與學期考試", "sheets": ["校園活動與學期考試"], "month": "12月", "date": "2026/12/09 (三)", "day_type": "weekday", "time": "19:00-21:30", "title": "2026-27 PLG 臺北富邦勇士 vs 日本長崎維爾卡（EASL）", "venue": "heping", "type": "baseball", "category": "baseball", "station": "捷運科技大樓站", "headcount": 6500, "desc": "臺北和平籃球館東亞超級聯賽（EASL）主場賽事，晚間18:00起進場、21:00後散場，需加強科技大樓站與大安站分流。", "updated_at": "2026-12-07 11:16"}, {"sortKey": "20261210-tainex-arch", "sheet": "小區市集", "sheets": ["小區市集"], "month": "12月", "date": "2026/12/10 (四)", "day_type": "weekday", "time": "09:30-18:00", "title": "2026台北國際建築建材暨產品展（第1日）", "venue": "tainex", "type": "exhibit", "category": "other", "station": "捷運南港展覽館站", "headcount": 22000, "desc": "南港展覽館1、2館建材與建築大展首日，上午進場與傍晚離場人潮較集中，注意周邊接駁與公車停靠區。", "updated_at": "2026-12-07 11:16"}, {"sortKey": "20261211-dome-eastwave-fest", "sheet": "大巨蛋", "sheets": ["大巨蛋"], "month": "12月", "date": "2026/12/11 (五)", "day_type": "weekday", "time": "16:00-20:00", "title": "臺北大巨蛋「2026拾光祭－聚光」園區音樂市集 (D1)", "venue": "dome", "type": "exhibit", "category": "concert", "station": "捷運國父紀念館站", "headcount": 15000, "desc": "松菸大道音樂市集×ELLE Weekend 16:00 開市，周邊人流漸增，加強 5 號出口引導。", "updated_at": "2026-12-07 11:02"}, {"sortKey": "20261211-tainex-arch", "sheet": "小區市集", "sheets": ["小區市集"], "month": "12月", "date": "2026/12/11 (五)", "day_type": "weekday", "time": "09:30-18:00", "title": "2026台北國際建築建材暨產品展（第2日）", "venue": "tainex", "type": "exhibit", "category": "other", "station": "捷運南港展覽館站", "headcount": 24000, "desc": "建材展第2日，與平日下班通勤時段重疊，建議提前掌握南港展覽館站月台候車狀況。", "updated_at": "2026-12-07 11:16"}, {"sortKey": "20261211-zhongshan-zhongshanxmas", "sheet": "小區市集", "sheets": ["小區市集"], "month": "12月", "date": "2026/12/11 (五)", "day_type": "weekday", "time": "14:00-20:00", "title": "16號市集「走歐！過聖誕」心中山主題市集 (W2-D1)", "venue": "zhongshan", "type": "exhibit", "category": "other", "station": "捷運中山站 / 捷運雙連站", "headcount": 15000, "desc": "心中山線形公園「2026捷運光聚落」夜光台北燈飾與聖誕市集，捷運中山站4號出口加強人流疏導。", "updated_at": "2026-12-07 11:48"}, {"sortKey": "20261212-arena-hebe1", "sheet": "台北小巨蛋", "sheets": ["台北小巨蛋"], "month": "12月", "date": "2026/12/12 (六)", "day_type": "weekend", "time": "18:30-21:30", "title": "田馥甄「要去什麼地方」2026台北小巨蛋演唱會 (第1場)", "venue": "arena", "type": "concert", "category": "concert", "station": "捷運台北小巨蛋站", "headcount": 12000, "desc": "小巨蛋6場系列首場（17:00開放入場、18:30開演，結束時間推估約21:30），散場人潮集中往捷運台北小巨蛋站移動，請留意月台候車與出入口引導。", "updated_at": "2026-12-07 07:21"}, {"sortKey": "20261212-banqiao-ntpcxmasconcert", "sheet": "小區市集", "sheets": ["小區市集"], "month": "12月", "date": "2026/12/12 (六)", "day_type": "weekend", "time": "18:00-22:00", "title": "2026 新北歡樂耶誕城：萌幻巨星耶誕演唱會 (D1)", "venue": "banqiao", "type": "concert", "category": "concert", "station": "捷運板橋站 / 捷運府中站", "headcount": 120000, "desc": "新北市民廣場萬人演唱會（盧廣仲壓軸、曾沛慈、婁峻碩等），板橋站啟動三級管制、只進不出分流及板南線加密班距。", "updated_at": "2026-12-07 11:48"}, {"sortKey": "20261212-dome-eastwave-fest", "sheet": "大巨蛋", "sheets": ["大巨蛋"], "month": "12月", "date": "2026/12/12 (六)", "day_type": "weekend", "time": "11:00-20:00", "title": "臺北大巨蛋「2026拾光祭－聚光」園區音樂市集與國際論壇 (D2)", "venue": "dome", "type": "exhibit", "category": "concert", "station": "捷運國父紀念館站", "headcount": 20000, "desc": "園區音樂市集與城市主場國際論壇登場，且晚間與 Stray Kids 演唱會人潮疊加，全日強化分流。", "updated_at": "2026-12-07 11:02"}, {"sortKey": "20261212-dome-straykids", "sheet": "小區市集", "sheets": ["小區市集", "大巨蛋"], "month": "12月", "date": "2026/12/12 (六)", "day_type": "weekend", "time": "18:00-21:30", "title": "Stray Kids World Tour ＜RUN IT TAIPEI＞ (D1)", "venue": "dome", "type": "concert", "category": "concert", "station": "捷運國父紀念館站", "headcount": 40000, "desc": "Stray Kids 首度登頂臺北大巨蛋專場，21:30 散場啟動 5 號出口與地下連通道三級進出管制。", "updated_at": "2026-12-07 11:48"}, {"sortKey": "20261212-heping-easl", "sheet": "校園活動與學期考試", "sheets": ["校園活動與學期考試"], "month": "12月", "date": "2026/12/12 (六)", "day_type": "weekend", "time": "17:00-19:30", "title": "2026-27 PLG 臺北富邦勇士 vs 澳門昊駿（EASL）", "venue": "heping", "type": "baseball", "category": "baseball", "station": "捷運科技大樓站", "headcount": 6500, "desc": "臺北和平籃球館週末主場賽事，下午16:00起球迷湧入，傍晚散場恰逢晚餐與休閒出遊人潮。", "updated_at": "2026-12-07 11:16"}, {"sortKey": "20261212-tainex-arch", "sheet": "小區市集", "sheets": ["小區市集"], "month": "12月", "date": "2026/12/12 (六)", "day_type": "weekend", "time": "09:30-18:00", "title": "2026台北國際建築建材暨產品展（第3日）", "venue": "tainex", "type": "exhibit", "category": "other", "station": "捷運南港展覽館站", "headcount": 30000, "desc": "週末參觀人潮提升，建材與居家裝修採購族群增加，南港展覽館站周邊人流較平日顯著。", "updated_at": "2026-12-07 11:16"}, {"sortKey": "20261212-tmc-k21d1", "sheet": "北流北藝活動", "sheets": ["北流北藝活動"], "month": "12月", "date": "2026/12/12 (六)", "day_type": "weekend", "time": "19:00-21:45", "title": "《K21》顏社二十一週年演唱會 (D1)", "venue": "tmc", "type": "concert", "category": "concert", "station": "捷運昆陽站", "headcount": 5000, "desc": "顏社21週年北流表演廳首場（1F全站席），21:45散場人流湧入昆陽站，需加強月台管制。", "updated_at": "2026-12-03 11:38"}, {"sortKey": "20261212-zhongshan-zhongshanxmas", "sheet": "小區市集", "sheets": ["小區市集"], "month": "12月", "date": "2026/12/12 (六)", "day_type": "weekend", "time": "14:00-20:00", "title": "16號市集「走歐！過聖誕」心中山主題市集 (W2-D2)", "venue": "zhongshan", "type": "exhibit", "category": "other", "station": "捷運中山站 / 捷運雙連站", "headcount": 18000, "desc": "心中山線形公園週末聖誕市集與光聚落燈區，中山站4號出口加強扶梯與閘門人流管制。", "updated_at": "2026-12-07 11:48"}, {"sortKey": "20261213-arena-hebe", "sheet": "小區市集", "sheets": ["小區市集", "台北小巨蛋"], "month": "12月", "date": "2026/12/13 (日)", "day_type": "weekend", "time": "19:30-22:30", "title": "田馥甄《要去什麼地方》2026 台北小巨蛋演唱會", "venue": "arena", "type": "concert", "category": "concert", "station": "捷運台北小巨蛋站", "headcount": 12000, "desc": "小巨蛋系列第2場（17:00開放入場、18:30開演，結束時間推估約21:30），週日晚間散場請加強松山新店線班次調度與南京東路四段人車分流。", "updated_at": "2026-12-07 11:48"}, {"sortKey": "20261213-banqiao-ntpcxmasconcert", "sheet": "小區市集", "sheets": ["小區市集"], "month": "12月", "date": "2026/12/13 (日)", "day_type": "weekend", "time": "18:00-22:00", "title": "2026 新北歡樂耶誕城：萌幻巨星耶誕演唱會 (D2)", "venue": "banqiao", "type": "concert", "category": "concert", "station": "捷運板橋站 / 捷運府中站", "headcount": 120000, "desc": "巨星耶誕演唱會壓軸夜（玖壹壹壓軸、品冠、Ozone等），21:30-22:30板橋站啟動高密度疏運。", "updated_at": "2026-12-07 11:48"}, {"sortKey": "20261213-dome-eastwave-fest", "sheet": "大巨蛋", "sheets": ["大巨蛋"], "month": "12月", "date": "2026/12/13 (日)", "day_type": "weekend", "time": "11:00-20:00", "title": "臺北大巨蛋「2026拾光祭－聚光」園區音樂市集 (D3)", "venue": "dome", "type": "exhibit", "category": "concert", "station": "捷運國父紀念館站", "headcount": 20000, "desc": "拾光祭最終日，松菸大道市集與演出至 20:00，留意傍晚離峰進站人潮。", "updated_at": "2026-12-07 11:02"}, {"sortKey": "20261213-dome-straykids", "sheet": "小區市集", "sheets": ["小區市集"], "month": "12月", "date": "2026/12/13 (日)", "day_type": "weekend", "time": "18:00-21:30", "title": "Stray Kids World Tour ＜RUN IT TAIPEI＞ 加場 (D2)", "venue": "dome", "type": "concert", "category": "concert", "station": "捷運國父紀念館站", "headcount": 40000, "desc": "臺北大巨蛋演唱會加場次，散場人潮與信義商圈假日人流交會，國父紀念館站啟動加班車與接駁疏運。", "updated_at": "2026-12-07 11:48"}, {"sortKey": "20261213-tainex-arch", "sheet": "小區市集", "sheets": ["小區市集"], "month": "12月", "date": "2026/12/13 (日)", "day_type": "weekend", "time": "09:30-17:00", "title": "2026台北國際建築建材暨產品展（第4日）", "venue": "tainex", "type": "exhibit", "category": "other", "station": "捷運南港展覽館站", "headcount": 28000, "desc": "建材展閉幕日，16:30後散場人潮集中，注意南港展覽館1、2館間通道與捷運出入口引導。", "updated_at": "2026-12-07 11:16"}, {"sortKey": "20261213-tmc-k21d2", "sheet": "北流北藝活動", "sheets": ["北流北藝活動"], "month": "12月", "date": "2026/12/13 (日)", "day_type": "weekend", "time": "17:00-19:45", "title": "《K21》顏社二十一週年演唱會 (加場 D2)", "venue": "tmc", "type": "concert", "category": "concert", "station": "捷運昆陽站", "headcount": 5000, "desc": "顏社21週年加場演出，19:45散場適逢週日返程尖峰，請加強昆陽站與南港站分流。", "updated_at": "2026-12-03 11:38"}, {"sortKey": "20261213-tpac-acg", "sheet": "北流北藝活動", "sheets": ["北流北藝活動"], "month": "12月", "date": "2026/12/13 (日)", "day_type": "weekend", "time": "19:30-21:20", "title": "2026風動室內樂團《無限》ACG電玩動漫音樂會", "venue": "tpac", "type": "concert", "category": "concert", "station": "捷運劍潭站", "headcount": 1500, "desc": "北藝大劇院演出（全長約110分鐘），週日晚間散場加強劍潭站1號出口引導。", "updated_at": "2026-12-03 11:38"}, {"sortKey": "20261213-zhongshan-zhongshanxmas", "sheet": "小區市集", "sheets": ["小區市集"], "month": "12月", "date": "2026/12/13 (日)", "day_type": "weekend", "time": "14:00-20:00", "title": "16號市集「走歐！過聖誕」心中山主題市集 (W2-D3)", "venue": "zhongshan", "type": "exhibit", "category": "other", "station": "捷運中山站 / 捷運雙連站", "headcount": 18000, "desc": "心中山線形公園週末市集最終日，注意中山至雙連站間行人通道順暢。", "updated_at": "2026-12-07 11:48"}, {"sortKey": "20261215-arena-hebe3", "sheet": "台北小巨蛋", "sheets": ["台北小巨蛋"], "month": "12月", "date": "2026/12/15 (二)", "day_type": "weekday", "time": "19:30-22:30", "title": "田馥甄「要去什麼地方」2026台北小巨蛋演唱會 (第3場)", "venue": "arena", "type": "concert", "category": "concert", "station": "捷運台北小巨蛋站", "headcount": 12000, "desc": "小巨蛋系列第3場（18:00開放入場、19:30開演，結束時間推估約22:30），進場時段與平日下班昏峰交會，請留意南京復興及台北小巨蛋站進出站負荷。", "updated_at": "2026-12-07 07:21"}, {"sortKey": "20261215-dome-mayday5525", "sheet": "大巨蛋", "sheets": ["大巨蛋"], "month": "12月", "date": "2026/12/15 (二)", "day_type": "weekday", "time": "19:00-22:30", "title": "《五月天5525 昨日重現》全球首輪巨大螢幕狂歡盛典", "venue": "dome", "type": "concert", "category": "concert", "station": "捷運國父紀念館站", "headcount": 35000, "desc": "75.5公尺巨幕首映暨映後阿信、怪獸、瑪莎、冠佑40分鐘現場演出，平日夜間22:30散場啟動地下連通道管制。", "updated_at": "2026-12-07 11:02"}, {"sortKey": "20261216-dome-gardencity", "sheet": "百貨周年慶、尾牙春酒員工日", "sheets": ["百貨周年慶、尾牙春酒員工日"], "month": "12月", "date": "2026/12/16 (三)", "day_type": "weekday", "time": "11:00-22:00", "title": "遠東Garden City（台北大巨蛋）週年慶（檔期12/16–12/31）", "venue": "dome", "type": "exhibit", "category": "other", "station": "捷運國父紀念館站", "headcount": 50000, "desc": "台北大巨蛋商場週年慶（12/16–12/31），結合聖誕與歲末檔期，須加強國父紀念館站5號出口與周邊人流疏導。", "updated_at": "2026-12-07 11:55"}, {"sortKey": "20261216-heping-plg", "sheet": "校園活動與學期考試", "sheets": ["校園活動與學期考試"], "month": "12月", "date": "2026/12/16 (三)", "day_type": "weekday", "time": "19:00-21:30", "title": "2026-27 PLG 臺北富邦勇士 vs 洋基工程方舟", "venue": "heping", "type": "baseball", "category": "baseball", "station": "捷運科技大樓站", "headcount": 6000, "desc": "臺北和平籃球館平日晚間職籃賽事，晚間21:00後散場人潮集中於和平東路與捷運科技大樓站。", "updated_at": "2026-12-07 11:16"}, {"sortKey": "20261218-arena-hebe4", "sheet": "台北小巨蛋", "sheets": ["台北小巨蛋"], "month": "12月", "date": "2026/12/18 (五)", "day_type": "weekday", "time": "19:30-22:30", "title": "田馥甄「要去什麼地方」2026台北小巨蛋演唱會 (第4場)", "venue": "arena", "type": "concert", "category": "concert", "station": "捷運台北小巨蛋站", "headcount": 12000, "desc": "小巨蛋系列第4場（18:00開放入場、19:30開演，結束時間推估約22:30），週五晚間進場與通勤/聚餐人潮疊加，散場請配合站內閘門疏運。", "updated_at": "2026-12-07 07:21"}, {"sortKey": "20261218-zhongshan-zhongshanxmas", "sheet": "小區市集", "sheets": ["小區市集"], "month": "12月", "date": "2026/12/18 (五)", "day_type": "weekday", "time": "14:00-20:00", "title": "16號市集「走歐！過聖誕」心中山主題市集 (W3-D1)", "venue": "zhongshan", "type": "exhibit", "category": "other", "station": "捷運中山站 / 捷運雙連站", "headcount": 15000, "desc": "心中山線形公園耶誕前夕主題市集，下班與夜間賞燈人潮湧現，加強中山站出入口引導。", "updated_at": "2026-12-07 11:48"}, {"sortKey": "20261219-arena-hebe5", "sheet": "台北小巨蛋", "sheets": ["台北小巨蛋"], "month": "12月", "date": "2026/12/19 (六)", "day_type": "weekend", "time": "18:30-21:30", "title": "田馥甄「要去什麼地方」2026台北小巨蛋演唱會 (第5場)", "venue": "arena", "type": "concert", "category": "concert", "station": "捷運台北小巨蛋站", "headcount": 12000, "desc": "小巨蛋系列第5場（17:00開放入場、18:30開演，結束時間推估約21:30），週末晚間散場人潮密集，請加強捷運站出入口引導與秩序維持。", "updated_at": "2026-12-07 07:21"}, {"sortKey": "20261219-banqiao-ntpcxmasband", "sheet": "小區市集", "sheets": ["小區市集"], "month": "12月", "date": "2026/12/19 (六)", "day_type": "weekend", "time": "14:00-20:00", "title": "2026 新北歡樂耶誕城：管樂嘉年華耶誕響叮噹", "venue": "banqiao", "type": "concert", "category": "concert", "station": "捷運板橋站 / 捷運府中站", "headcount": 55000, "desc": "新北市民廣場大型管樂演出與市集，板橋站連通道及府中站加強假日人潮疏導。", "updated_at": "2026-12-07 11:48"}, {"sortKey": "20261219-dome-bhes", "sheet": "校園活動與學期考試", "sheets": ["校園活動與學期考試"], "month": "12月", "date": "2026/12/19 (六)", "day_type": "weekend", "time": "08:30-16:00", "title": "新北市立海山高級中學58週年校慶暨運動會頒獎典禮", "venue": "bhes_campus", "type": "corporate", "category": "other", "station": "捷運板新站", "headcount": 3000, "desc": "新北市板橋區海山高中校慶系列活動與運動會頒獎，位於漢生東路，鄰近環狀線捷運板新站（亦可由捷運板橋站步行或轉乘公車前往），家長與校友到訪人潮集中於上午至午後。", "updated_at": "2026-12-07 12:08"}, {"sortKey": "20261219-heping-plg", "sheet": "校園活動與學期考試", "sheets": ["校園活動與學期考試"], "month": "12月", "date": "2026/12/19 (六)", "day_type": "weekend", "time": "17:00-19:30", "title": "2026-27 PLG 臺北富邦勇士 vs 桃園璞園領航猿", "venue": "heping", "type": "baseball", "category": "baseball", "station": "捷運科技大樓站", "headcount": 6800, "desc": "職籃週末熱門對戰，進場與散場時段籃球館周邊人潮密集，文湖線往大安站轉乘需求升高。", "updated_at": "2026-12-07 11:16"}, {"sortKey": "20261219-tmc-atarayo", "sheet": "北流北藝活動", "sheets": ["北流北藝活動"], "month": "12月", "date": "2026/12/19 (六)", "day_type": "weekend", "time": "19:00-21:15", "title": "Atarayo ASIA TOUR 2026『夕立が去ったその後で』in TAIPEI", "venue": "tmc", "type": "concert", "category": "concert", "station": "捷運昆陽站", "headcount": 4500, "desc": "日本樂團北流表演廳專場，與耶誕小鎮同日舉辦，21:15散場需加強昆陽站分流。", "updated_at": "2026-12-03 11:38"}, {"sortKey": "20261219-tmc-xmas1", "sheet": "北流北藝活動", "sheets": ["北流北藝活動"], "month": "12月", "date": "2026/12/19 (六)", "day_type": "weekend", "time": "13:00-22:00", "title": "2026 北流耶誕小鎮－耶誕老公公不在家2 (D1)", "venue": "tmc", "type": "exhibit", "category": "other", "station": "捷運昆陽站", "headcount": 8000, "desc": "北流戶外表演空間及陽光廣場大型耶誕市集與舞台（免費入場），全天候人潮眾多。", "updated_at": "2026-12-03 11:38"}, {"sortKey": "20261219-zhongshan-zhongshanxmas", "sheet": "小區市集", "sheets": ["小區市集"], "month": "12月", "date": "2026/12/19 (六)", "day_type": "weekend", "time": "14:00-20:00", "title": "16號市集「走歐！過聖誕」心中山主題市集 (W3-D2)", "venue": "zhongshan", "type": "exhibit", "category": "other", "station": "捷運中山站 / 捷運雙連站", "headcount": 20000, "desc": "心中山線形公園聖誕週末市集，中山站4號出口啟動人流分流管制。", "updated_at": "2026-12-07 11:48"}, {"sortKey": "20261220-arena-hebe6", "sheet": "台北小巨蛋", "sheets": ["台北小巨蛋"], "month": "12月", "date": "2026/12/20 (日)", "day_type": "weekend", "time": "18:30-21:30", "title": "田馥甄「要去什麼地方」2026台北小巨蛋演唱會 (第6場)", "venue": "arena", "type": "concert", "category": "concert", "station": "捷運台北小巨蛋站", "headcount": 12000, "desc": "小巨蛋系列最終場（17:00開放入場、18:30開演，結束時間推估約21:30），散場高峰請視現場人潮狀況加密松山新店線列車。", "updated_at": "2026-12-07 07:21"}, {"sortKey": "20261220-banqiao-ntpcxmaseve", "sheet": "小區市集", "sheets": ["小區市集"], "month": "12月", "date": "2026/12/20 (日)", "day_type": "weekend", "time": "14:00-22:00", "title": "2026 新北歡樂耶誕城：萌幻奇遇佳音來臨平安晚會", "venue": "banqiao", "type": "concert", "category": "concert", "station": "捷運板橋站 / 捷運府中站", "headcount": 65000, "desc": "新北市民廣場大型平安晚會與主燈秀，板橋站啟動重點出口引導與加密班距。", "updated_at": "2026-12-07 11:48"}, {"sortKey": "20261220-heping-plg", "sheet": "校園活動與學期考試", "sheets": ["校園活動與學期考試"], "month": "12月", "date": "2026/12/20 (日)", "day_type": "weekend", "time": "17:00-19:30", "title": "2026-27 PLG 臺北富邦勇士 vs 台鋼獵鷹", "venue": "heping", "type": "baseball", "category": "baseball", "station": "捷運科技大樓站", "headcount": 6500, "desc": "職籃週末主場賽事，傍晚散場人潮較多，建議留意科技大樓站進站動線與電梯使用。", "updated_at": "2026-12-07 11:16"}, {"sortKey": "20261220-tmc-amazing", "sheet": "北流北藝活動", "sheets": ["北流北藝活動"], "month": "12月", "date": "2026/12/20 (日)", "day_type": "weekend", "time": "20:00-22:00", "title": "美秀集團《等無》巡迴2026 台北場", "venue": "tmc", "type": "concert", "category": "concert", "station": "捷運昆陽站", "headcount": 1800, "desc": "北流 Legacy TERA 專場演唱會，22:00散場與耶誕小鎮人潮交會，加強月台管制。", "updated_at": "2026-12-03 11:38"}, {"sortKey": "20261220-tmc-xmas2", "sheet": "北流北藝活動", "sheets": ["北流北藝活動"], "month": "12月", "date": "2026/12/20 (日)", "day_type": "weekend", "time": "13:00-22:00", "title": "2026 北流耶誕小鎮－耶誕老公公不在家2 (D2)", "venue": "tmc", "type": "exhibit", "category": "other", "station": "捷運昆陽站", "headcount": 8000, "desc": "北流全區戶外耶誕市集與音樂舞台第二日，傍晚至晚間人潮集中於昆陽站與南港站。", "updated_at": "2026-12-03 11:38"}, {"sortKey": "20261220-zhongshan-zhongshanxmas", "sheet": "小區市集", "sheets": ["小區市集"], "month": "12月", "date": "2026/12/20 (日)", "day_type": "weekend", "time": "14:00-20:00", "title": "16號市集「走歐！過聖誕」心中山主題市集 (W3-D3)", "venue": "zhongshan", "type": "exhibit", "category": "other", "station": "捷運中山站 / 捷運雙連站", "headcount": 20000, "desc": "心中山線形公園週末市集與光聚落燈飾展，傍晚散場人潮集中於中山站。", "updated_at": "2026-12-07 11:48"}, {"sortKey": "20261224-tpac-circus1", "sheet": "北流北藝活動", "sheets": ["北流北藝活動"], "month": "12月", "date": "2026/12/24 (四)", "day_type": "weekday", "time": "19:30-21:15", "title": "天馬戲創作劇團《腳不落地的孩子》 (D1)", "venue": "tpac", "type": "concert", "category": "concert", "station": "捷運劍潭站", "headcount": 800, "desc": "北藝藍盒子劇場原創馬戲音樂劇，平安夜人潮較多，留意劍潭站周邊動線。", "updated_at": "2026-12-03 11:38"}, {"sortKey": "20261224-zhongshan-xmasmkt", "sheet": "小區市集", "sheets": ["小區市集"], "month": "12月", "date": "2026/12/24 (四)", "day_type": "weekday", "time": "14:00-21:00", "title": "16號市集「走歐！過聖誕」心中山聖誕檔期 (D1) 暨 華山聖誕市集開跑", "venue": "zhongshan", "type": "exhibit", "category": "other", "station": "捷運中山站 / 捷運忠孝新生站", "headcount": 22000, "desc": "平安夜心中山線形公園與華山1914聖誕村市集同步登場，中山站與忠孝新生站夜間人潮增多。", "updated_at": "2026-12-07 11:48"}, {"sortKey": "20261225-songshan-anime10th", "sheet": "小區市集", "sheets": ["小區市集"], "month": "12月", "date": "2026/12/25 (五)", "day_type": "weekday", "time": "10:00-18:00", "title": "動畫10週年紀念展 IMMERSIVE EXHIBITION (松菸開展) 暨 聖誕市集", "venue": "songshan", "type": "exhibit", "category": "other", "station": "捷運國父紀念館站", "headcount": 15000, "desc": "松山文創園區沉浸式動畫大展開展，同步冬日藏書祭及心中山、華山聖誕市集，國父紀念館站加強引導。", "updated_at": "2026-12-07 11:48"}, {"sortKey": "20261225-tpac-circus2", "sheet": "北流北藝活動", "sheets": ["北流北藝活動"], "month": "12月", "date": "2026/12/25 (五)", "day_type": "weekday", "time": "19:30-21:15", "title": "天馬戲創作劇團《腳不落地的孩子》 (D2)", "venue": "tpac", "type": "concert", "category": "concert", "station": "捷運劍潭站", "headcount": 800, "desc": "北藝藍盒子劇場聖誕夜場次，散場請加強基河路與劍潭站1號出口引導。", "updated_at": "2026-12-03 11:38"}, {"sortKey": "20261226-arena-mrchildren1", "sheet": "台北小巨蛋", "sheets": ["台北小巨蛋"], "month": "12月", "date": "2026/12/26 (六)", "day_type": "weekend", "time": "17:00-19:30", "title": "Mr. Children Tour 2026 “Saturday in the Park” 台北站 (D1)", "venue": "arena", "type": "concert", "category": "concert", "station": "捷運台北小巨蛋站", "headcount": 12000, "desc": "小巨蛋專場首日（15:30開放入場、17:00開演，官方預估約19:00結束、推估最晚約19:30），同日大巨蛋亦有米津玄師開唱，請留意轉乘站人潮。", "updated_at": "2026-12-07 07:21"}, {"sortKey": "20261226-dome-kenshi-yonezu", "sheet": "大巨蛋", "sheets": ["大巨蛋"], "month": "12月", "date": "2026/12/26 (六)", "day_type": "weekend", "time": "18:00-21:30", "title": "KENSHI YONEZU 2026-2027 WORLD TOUR / GHOST (D1)", "venue": "dome", "type": "concert", "category": "concert", "station": "捷運國父紀念館站", "headcount": 40000, "desc": "米津玄師臺北大巨蛋首場，15:00 開場、18:00 開演，21:30 散場啟動地下連通道與 5 號出口管制。", "updated_at": "2026-12-07 11:02"}, {"sortKey": "20261226-dome-kenshi1", "sheet": "台北小巨蛋", "sheets": ["台北小巨蛋"], "month": "12月", "date": "2026/12/26 (六)", "day_type": "weekend", "time": "18:00-21:00", "title": "KENSHI YONEZU 米津玄師 2026-2027 WORLD TOUR / GHOST 台北站 (D1)", "venue": "dome", "type": "concert", "category": "concert", "station": "捷運國父紀念館站", "headcount": 38000, "desc": "大巨蛋專場首日（15:00開放入場、18:00開演，結束時間推估約21:00），散場與信義商圈人潮重疊，請加強板南線疏運與國父紀念館站出口分流。", "updated_at": "2026-12-07 07:21"}, {"sortKey": "20261226-tmc-gboyswag", "sheet": "北流北藝活動", "sheets": ["北流北藝活動"], "month": "12月", "date": "2026/12/26 (六)", "day_type": "weekend", "time": "19:00-21:30", "title": "鼓鼓呂思緯《我現在又在想你了》巡迴演唱會", "venue": "tmc", "type": "concert", "category": "concert", "station": "捷運昆陽站", "headcount": 5000, "desc": "北流表演廳專場演唱會，21:30散場尖峰請加密板南線昆陽站班次與月台引導。", "updated_at": "2026-12-03 11:38"}, {"sortKey": "20261226-tpac-circus3", "sheet": "北流北藝活動", "sheets": ["北流北藝活動"], "month": "12月", "date": "2026/12/26 (六)", "day_type": "weekend", "time": "10:30-12:15", "title": "天馬戲創作劇團《腳不落地的孩子》 (D3早場)", "venue": "tpac", "type": "concert", "category": "concert", "station": "捷運劍潭站", "headcount": 800, "desc": "北藝藍盒子劇場親子午場，16:45散場銜接夜市人潮，維持站外動線順暢。", "updated_at": "2026-12-03 11:38"}, {"sortKey": "20261226-tpac-shallow1", "sheet": "北流北藝活動", "sheets": ["北流北藝活動"], "month": "12月", "date": "2026/12/26 (六)", "day_type": "weekend", "time": "15:00-16:40", "title": "淺堤《沈默的鉅作》空間敘事三部曲Part 2. 劇作｜音樂廳巡迴— 臺北場 (D1午場)", "venue": "tpac", "type": "concert", "category": "concert", "station": "捷運劍潭站", "headcount": 800, "desc": "北藝球劇場週末晚場，21:10散場適逢士林夜市高峰，請加強劍潭站進站分流。", "updated_at": "2026-12-03 11:38"}, {"sortKey": "20261226-zhongshan-xmasmkt", "sheet": "小區市集", "sheets": ["小區市集"], "month": "12月", "date": "2026/12/26 (六)", "day_type": "weekend", "time": "14:00-21:00", "title": "16號市集「走歐！過聖誕」心中山聖誕檔期 (D3) 暨 華山聖誕市集", "venue": "zhongshan", "type": "exhibit", "category": "other", "station": "捷運中山站 / 捷運忠孝新生站", "headcount": 25000, "desc": "聖誕週末雙市集人潮高峰，中山站4號出口與忠孝新生站1號出口實施人流疏導。", "updated_at": "2026-12-07 11:48"}, {"sortKey": "20261227-arena-mrchildren2", "sheet": "台北小巨蛋", "sheets": ["台北小巨蛋"], "month": "12月", "date": "2026/12/27 (日)", "day_type": "weekend", "time": "16:00-18:30", "title": "Mr. Children Tour 2026 “Saturday in the Park” 台北站 (D2)", "venue": "arena", "type": "concert", "category": "concert", "station": "捷運台北小巨蛋站", "headcount": 12000, "desc": "小巨蛋專場第二日（14:30開放入場、16:00開演，官方預估約18:00結束、推估最晚約18:30），傍晚散場與同日大巨蛋米津玄師場次人潮需協同疏導。", "updated_at": "2026-12-07 07:21"}, {"sortKey": "20261227-banqiao-ntpcxmasend", "sheet": "小區市集", "sheets": ["小區市集"], "month": "12月", "date": "2026/12/27 (日)", "day_type": "weekend", "time": "14:00-22:00", "title": "2026 新北歡樂耶誕城閉幕最終日 暨 心中山、華山聖誕市集最終日", "venue": "banqiao", "type": "exhibit", "category": "other", "station": "捷運板橋站 / 捷運中山站", "headcount": 50000, "desc": "新北歡樂耶誕城45天展期最終日，板橋站維持假日規格疏運；心中山與華山聖誕市集同步收官。", "updated_at": "2026-12-07 11:48"}, {"sortKey": "20261227-dome-kenshi-yonezu", "sheet": "大巨蛋", "sheets": ["大巨蛋"], "month": "12月", "date": "2026/12/27 (日)", "day_type": "weekend", "time": "18:00-21:30", "title": "KENSHI YONEZU 2026-2027 WORLD TOUR / GHOST (D2)", "venue": "dome", "type": "concert", "category": "concert", "station": "捷運國父紀念館站", "headcount": 40000, "desc": "米津玄師台北站終場，21:30 散場高峰配合板南線加密班次疏散。", "updated_at": "2026-12-07 11:02"}, {"sortKey": "20261227-dome-kenshi2", "sheet": "台北小巨蛋", "sheets": ["台北小巨蛋"], "month": "12月", "date": "2026/12/27 (日)", "day_type": "weekend", "time": "18:00-21:00", "title": "KENSHI YONEZU 米津玄師 2026-2027 WORLD TOUR / GHOST 台北站 (D2)", "venue": "dome", "type": "concert", "category": "concert", "station": "捷運國父紀念館站", "headcount": 38000, "desc": "大巨蛋專場第二日（15:00開放入場、18:00開演，結束時間推估約21:00），晚間21:00散場請留意板南線加密班次與轉乘站疏運。", "updated_at": "2026-12-07 07:21"}, {"sortKey": "20261227-tmc-pentagon", "sheet": "北流北藝活動", "sheets": ["北流北藝活動"], "month": "12月", "date": "2026/12/27 (日)", "day_type": "weekend", "time": "18:00-20:30", "title": "PENTAGON 10th Anniversary Tour 101010 台北站", "venue": "tmc", "type": "concert", "category": "concert", "station": "捷運昆陽站", "headcount": 1800, "desc": "韓國男團出道十週年北流 Legacy TERA 專場，20:30散場留意昆陽站人流。", "updated_at": "2026-12-03 11:38"}, {"sortKey": "20261227-tpac-circus5", "sheet": "北流北藝活動", "sheets": ["北流北藝活動"], "month": "12月", "date": "2026/12/27 (日)", "day_type": "weekend", "time": "10:30-12:15", "title": "天馬戲創作劇團《腳不落地的孩子》 (D4早場)", "venue": "tpac", "type": "concert", "category": "concert", "station": "捷運劍潭站", "headcount": 800, "desc": "北藝藍盒子劇場最終場，散場引導觀眾依序前往捷運劍潭站。", "updated_at": "2026-12-03 11:38"}, {"sortKey": "20261227-tpac-shallow3", "sheet": "北流北藝活動", "sheets": ["北流北藝活動"], "month": "12月", "date": "2026/12/27 (日)", "day_type": "weekend", "time": "15:00-16:40", "title": "淺堤《沈默的鉅作》空間敘事三部曲Part 2. 劇作｜音樂廳巡迴— 臺北場 (D2午場)", "venue": "tpac", "type": "concert", "category": "concert", "station": "捷運劍潭站", "headcount": 800, "desc": "北藝球劇場台北最終場（含演前導聆），16:40散場請維持基河路通行順暢。", "updated_at": "2026-12-03 11:38"}, {"sortKey": "20261228-tpac-miyazaki1", "sheet": "北流北藝活動", "sheets": ["北流北藝活動"], "month": "12月", "date": "2026/12/28 (一)", "day_type": "weekday", "time": "19:30-21:45", "title": "狂美《宮崎駿動畫配樂II》交響音樂會-2026暖心巡演 (D1)", "venue": "tpac", "type": "concert", "category": "concert", "station": "捷運劍潭站", "headcount": 1500, "desc": "北藝大劇院補演場次，平日晚間散場加強劍潭站引導。", "updated_at": "2026-12-03 11:38"}, {"sortKey": "20261229-tpac-miyazaki2", "sheet": "北流北藝活動", "sheets": ["北流北藝活動"], "month": "12月", "date": "2026/12/29 (二)", "day_type": "weekday", "time": "19:30-21:45", "title": "狂美《宮崎駿動畫配樂II》交響音樂會-2026暖心巡演 (D2)", "venue": "tpac", "type": "concert", "category": "concert", "station": "捷運劍潭站", "headcount": 1500, "desc": "北藝大劇院補演場次，21:45散場請維持劍潭站進站秩序。", "updated_at": "2026-12-03 11:38"}, {"sortKey": "20261231-miramar-nye", "sheet": "百貨周年慶、尾牙春酒員工日", "sheets": ["百貨周年慶、尾牙春酒員工日"], "month": "12月", "date": "2026/12/31 (四)", "day_type": "weekday", "time": "12:00-23:59", "title": "美麗華百樂園跨年連假市集與跨年活動（第1日）", "venue": "miramar", "type": "nye", "category": "other", "station": "捷運劍南路站", "headcount": 45000, "desc": "跨年夜劍南路站為大直與美麗華商圈核心樞紐，下午起市集與跨年人潮湧入，深夜跨年疏導為重中之重。", "updated_at": "2026-12-07 11:16"}, {"sortKey": "20261231-tamsui-tamsuinye", "sheet": "小區市集", "sheets": ["小區市集"], "month": "12月", "date": "2026/12/31 (四)", "day_type": "weekday", "time": "17:00-21:30", "title": "2027 閃耀新北 1314 跨河煙火 (淡水漁人碼頭主場)", "venue": "tamsui", "type": "nye", "category": "other", "station": "捷運淡水站 / 淡海輕軌淡水漁人碼頭站", "headcount": 45000, "desc": "20:27施放13分14秒淡水八里雙岸跨河煙火，17:00起展演市集，散場啟動淡海輕軌與淡水站加密疏運。", "updated_at": "2026-12-07 11:48"}, {"sortKey": "20261231-tpac-shenyun1", "sheet": "北流北藝活動", "sheets": ["北流北藝活動"], "month": "12月", "date": "2026/12/31 (四)", "day_type": "weekday", "time": "19:30-22:00", "title": "神韻2027台灣巡迴演出 台北首演 (第1場)", "venue": "tpac", "type": "concert", "category": "concert", "station": "捷運劍潭站", "headcount": 1500, "desc": "北藝大劇院跨年夜首演場，散場適逢跨年疏運時段，請加強劍潭站1號出口管制。", "updated_at": "2026-12-03 11:38"}, {"sortKey": "20261231-xinyi-nye2027", "sheet": "小區市集", "sheets": ["小區市集"], "month": "12月", "date": "2026/12/31 (四)", "day_type": "weekday", "time": "19:00-01:00", "title": "臺北最High新年城 2027 跨年晚會 (主舞台暨三大多元舞台)", "venue": "xinyi", "type": "nye", "category": "other", "station": "捷運市政府站 / 捷運台北101/世貿站 / 捷運國父紀念館站", "headcount": 250000, "desc": "市民廣場主舞台(A-Lin、YENA、盧廣仲、5566等)及大巨蛋安打廣場等三大舞台，啟動捷運42小時不打烊及三級管制。", "updated_at": "2026-12-07 11:48"}, {"sortKey": "20270101-miramar-nye", "sheet": "百貨周年慶、尾牙春酒員工日", "sheets": ["百貨周年慶、尾牙春酒員工日"], "month": "1月", "date": "2027/01/01 (五)", "day_type": "weekend", "time": "00:00-20:00", "title": "美麗華百樂園跨年連假市集與元旦人潮（第2日）", "venue": "miramar", "type": "nye", "category": "other", "station": "捷運劍南路站", "headcount": 35000, "desc": "跨年後凌晨疏導銜接元旦白天市集與逛街人潮，劍南路站與大直站全天維持高流動量。", "updated_at": "2026-12-07 11:16"}, {"sortKey": "20270101-tpac-shenyun2", "sheet": "北流北藝活動", "sheets": ["北流北藝活動"], "month": "1月", "date": "2027/01/01 (五)", "day_type": "weekday", "time": "19:30-22:00", "title": "神韻2027台灣巡迴演出 (第2場)", "venue": "tpac", "type": "concert", "category": "concert", "station": "捷運劍潭站", "headcount": 1500, "desc": "北藝大劇院元旦晚場演出，連假期間士林夜市人潮眾多，加強劍潭站月台引導。", "updated_at": "2026-12-03 11:38"}, {"sortKey": "20270102-arena-nct127", "sheet": "台北小巨蛋", "sheets": ["台北小巨蛋"], "month": "1月", "date": "2027/01/02 (六)", "day_type": "weekend", "time": "18:00-21:00", "title": "NCT 127《THE REDLINE》巡迴演唱會 台北站", "venue": "arena", "type": "concert", "category": "concert", "station": "捷運台北小巨蛋站", "headcount": 12000, "desc": "元旦連假期間小巨蛋專場（18:00開演，結束時間推估約21:00），年輕觀眾比例高，散場時段請加強捷運台北小巨蛋站出入口與月台引導。", "updated_at": "2026-12-07 07:21"}, {"sortKey": "20270102-miramar-nye", "sheet": "百貨周年慶、尾牙春酒員工日", "sheets": ["百貨周年慶、尾牙春酒員工日"], "month": "1月", "date": "2027/01/02 (六)", "day_type": "weekend", "time": "12:00-20:00", "title": "美麗華百樂園跨年連假168幸福市集（第3日）", "venue": "miramar", "type": "nye", "category": "other", "station": "捷運劍南路站", "headcount": 25000, "desc": "元旦連假第2日戶外市集與百貨逛街人潮，午後至傍晚為尖峰時段。", "updated_at": "2026-12-07 11:16"}, {"sortKey": "20270102-tmc-hue", "sheet": "北流北藝活動", "sheets": ["北流北藝活動"], "month": "1月", "date": "2027/01/02 (六)", "day_type": "weekend", "time": "19:30-21:30", "title": "hue《RGB》新專輯演唱會 SPLASH", "venue": "tmc", "type": "concert", "category": "concert", "station": "捷運昆陽站", "headcount": 1800, "desc": "獨立樂團北流 Legacy TERA 專場，21:30散場與文化祭晚宴散場重疊，加強人員引導。", "updated_at": "2026-12-03 11:38"}, {"sortKey": "20270102-tmc-spirit1", "sheet": "北流北藝活動", "sheets": ["北流北藝活動"], "month": "1月", "date": "2027/01/02 (六)", "day_type": "weekend", "time": "11:00-21:00", "title": "2027 亞洲身心靈文化祭｜市集×千人開運辦桌 (D1)", "venue": "tmc", "type": "exhibit", "category": "other", "station": "捷運昆陽站", "headcount": 4000, "desc": "北流戶外表演空間大型市集與千人晚宴，全天候人流進出頻繁，注意昆陽站動線。", "updated_at": "2026-12-03 11:38"}, {"sortKey": "20270102-tpac-shenyun3", "sheet": "北流北藝活動", "sheets": ["北流北藝活動"], "month": "1月", "date": "2027/01/02 (六)", "day_type": "weekend", "time": "14:00-16:30", "title": "神韻2027台灣巡迴演出 (第3場)", "venue": "tpac", "type": "concert", "category": "concert", "station": "捷運劍潭站", "headcount": 1500, "desc": "北藝大劇院元旦連假晚場，22:00散場請加強基河路行人安全與劍潭站月台引導。", "updated_at": "2026-12-03 11:38"}, {"sortKey": "20270103-miramar-nye", "sheet": "百貨周年慶、尾牙春酒員工日", "sheets": ["百貨周年慶、尾牙春酒員工日"], "month": "1月", "date": "2027/01/03 (日)", "day_type": "weekend", "time": "12:00-20:00", "title": "美麗華百樂園跨年連假168幸福市集（第4日）", "venue": "miramar", "type": "nye", "category": "other", "station": "捷運劍南路站", "headcount": 22000, "desc": "連假收假日市集與返程人潮交錯，晚間19:00後往市區方向乘車人潮增加。", "updated_at": "2026-12-07 11:16"}, {"sortKey": "20270103-tmc-spirit2", "sheet": "北流北藝活動", "sheets": ["北流北藝活動"], "month": "1月", "date": "2027/01/03 (日)", "day_type": "weekend", "time": "11:00-19:00", "title": "2027 亞洲身心靈文化祭｜市集×千人開運辦桌 (D2)", "venue": "tmc", "type": "exhibit", "category": "other", "station": "捷運昆陽站", "headcount": 3500, "desc": "北流戶外表演空間文化祭第二日，元旦連假收假日請留意板南線返程人潮。", "updated_at": "2026-12-03 11:38"}, {"sortKey": "20270103-tpac-shenyun5", "sheet": "北流北藝活動", "sheets": ["北流北藝活動"], "month": "1月", "date": "2027/01/03 (日)", "day_type": "weekend", "time": "14:00-16:30", "title": "神韻2027台灣巡迴演出 (第5場)", "venue": "tpac", "type": "concert", "category": "concert", "station": "捷運劍潭站", "headcount": 1500, "desc": "北藝大劇院台北最終場，連假收假日午後散場，請協助引導至劍潭站。", "updated_at": "2026-12-03 11:38"}, {"sortKey": "20270108-arena-svtjxj1", "sheet": "台北小巨蛋", "sheets": ["台北小巨蛋"], "month": "1月", "date": "2027/01/08 (五)", "day_type": "weekday", "time": "19:00-22:00", "title": "JEONGHAN X JOSHUA JOURNEY INTO [DREAMING] - TAIPEI (加場)", "venue": "arena", "type": "concert", "category": "concert", "station": "捷運台北小巨蛋站", "headcount": 12000, "desc": "小巨蛋週五加場（17:30開放入場、19:00開演，結束時間推估約22:00），進場與下班通勤高峰交會，22:00散場請留意松山新店線運能。", "updated_at": "2026-12-07 07:21"}, {"sortKey": "20270108-tmc-kst", "sheet": "北流北藝活動", "sheets": ["北流北藝活動"], "month": "1月", "date": "2027/01/08 (五)", "day_type": "weekday", "time": "19:00-21:15", "title": "康士坦的變化球 KST《犬的視線》2027 巡迴台北站", "venue": "tmc", "type": "concert", "category": "concert", "station": "捷運昆陽站", "headcount": 1800, "desc": "北流 Legacy TERA 搖滾樂團專場，週五晚間21:15散場加強昆陽站進站引導。", "updated_at": "2026-12-03 11:38"}, {"sortKey": "20270108-tpac-mitanimal", "sheet": "北流北藝活動", "sheets": ["北流北藝活動"], "month": "1月", "date": "2027/01/08 (五)", "day_type": "weekday", "time": "19:30-21:00", "title": "米特動物樂園《Do Re Mi 喜咧兜？》", "venue": "tpac", "type": "concert", "category": "concert", "station": "捷運劍潭站", "headcount": 800, "desc": "北藝球劇場親子音樂劇場，散場請留意親子與推車動線。", "updated_at": "2026-12-03 11:38"}, {"sortKey": "20270109-arena-svtjxj2", "sheet": "台北小巨蛋", "sheets": ["台北小巨蛋"], "month": "1月", "date": "2027/01/09 (六)", "day_type": "weekend", "time": "18:00-21:00", "title": "JEONGHAN X JOSHUA JOURNEY INTO [DREAMING] - TAIPEI (D2)", "venue": "arena", "type": "concert", "category": "concert", "station": "捷運台北小巨蛋站", "headcount": 12000, "desc": "小巨蛋場次（18:00開演，結束時間推估約21:00），同日大巨蛋亦有YOASOBI演出，21:00前後綠線與藍線轉乘站將出現疊加人潮。", "updated_at": "2026-12-07 07:21"}, {"sortKey": "20270109-dome-yoasobi", "sheet": "小區市集", "sheets": ["小區市集", "大巨蛋"], "month": "1月", "date": "2027/01/09 (六)", "day_type": "weekend", "time": "18:00-21:30", "title": "YOASOBI 亞洲巡迴演唱會《超惑星 SUPER PLANET》台北站 (D1)", "venue": "dome", "type": "concert", "category": "concert", "station": "捷運國父紀念館站", "headcount": 40000, "desc": "臺北大巨蛋日本超人氣組合專場首日，預計湧現大量年輕歌迷與周邊商品排隊人潮，加強5號出口管制。", "updated_at": "2026-12-07 11:48"}, {"sortKey": "20270109-dome-yoasobi1", "sheet": "台北小巨蛋", "sheets": ["台北小巨蛋"], "month": "1月", "date": "2027/01/09 (六)", "day_type": "weekend", "time": "18:00-21:00", "title": "YOASOBI ASIA 10-CITY DOME & STADIUM TOUR 2026-2027 超惑星“SUPER PLANET” IN TAIPEI (D1)", "venue": "dome", "type": "concert", "category": "concert", "station": "捷運國父紀念館站", "headcount": 38000, "desc": "大巨蛋首場（15:00開放入場、18:00開演，結束時間推估約21:00），與小巨蛋同日開唱，散場請啟動板南線加密班次與國父紀念館站分流管制。", "updated_at": "2026-12-07 07:21"}, {"sortKey": "20270109-tpac-qiaohu1", "sheet": "北流北藝活動", "sheets": ["北流北藝活動"], "month": "1月", "date": "2027/01/09 (六)", "day_type": "weekend", "time": "10:30-12:00", "title": "2027年春季巧虎大型舞臺劇「尋找蒙娜麗莎的微笑」 (第1場)", "venue": "tpac", "type": "concert", "category": "concert", "station": "捷運劍潭站", "headcount": 1500, "desc": "北藝大劇院親子午場，16:00散場銜接傍晚人潮，加強劍潭站閘門與電扶梯秩序維護。", "updated_at": "2026-12-03 11:38"}, {"sortKey": "20270110-arena-svtjxj3", "sheet": "台北小巨蛋", "sheets": ["台北小巨蛋"], "month": "1月", "date": "2027/01/10 (日)", "day_type": "weekend", "time": "17:00-20:00", "title": "JEONGHAN X JOSHUA JOURNEY INTO [DREAMING] - TAIPEI (D3)", "venue": "arena", "type": "concert", "category": "concert", "station": "捷運台北小巨蛋站", "headcount": 12000, "desc": "小巨蛋最終場（17:00開演，結束時間推估約20:00），週日晚間散場請留意返鄉與轉乘旅次，並加強捷運台北小巨蛋站動線引導。", "updated_at": "2026-12-07 07:21"}, {"sortKey": "20270110-dome-yoasobi", "sheet": "小區市集", "sheets": ["小區市集", "大巨蛋"], "month": "1月", "date": "2027/01/10 (日)", "day_type": "weekend", "time": "17:00-20:30", "title": "YOASOBI 亞洲巡迴演唱會《超惑星 SUPER PLANET》台北站 (D2)", "venue": "dome", "type": "concert", "category": "concert", "station": "捷運國父紀念館站", "headcount": 40000, "desc": "臺北大巨蛋演唱會次日，傍晚散場時段國父紀念館站與市政府站啟動人流分流及加班車疏運。", "updated_at": "2026-12-07 11:48"}, {"sortKey": "20270110-dome-yoasobi2", "sheet": "台北小巨蛋", "sheets": ["台北小巨蛋"], "month": "1月", "date": "2027/01/10 (日)", "day_type": "weekend", "time": "18:00-21:00", "title": "YOASOBI ASIA 10-CITY DOME & STADIUM TOUR 2026-2027 超惑星“SUPER PLANET” IN TAIPEI (D2)", "venue": "dome", "type": "concert", "category": "concert", "station": "捷運國父紀念館站", "headcount": 38000, "desc": "大巨蛋第二場（15:00開放入場、18:00開演，結束時間推估約21:00），週日晚間散場人潮集中往國父紀念館站及市政府站，請加強月台疏運。", "updated_at": "2026-12-07 07:21"}, {"sortKey": "20270110-tpac-qiaohu3", "sheet": "北流北藝活動", "sheets": ["北流北藝活動"], "month": "1月", "date": "2027/01/10 (日)", "day_type": "weekend", "time": "10:30-12:00", "title": "2027年春季巧虎大型舞臺劇「尋找蒙娜麗莎的微笑」 (第3場)", "venue": "tpac", "type": "concert", "category": "concert", "station": "捷運劍潭站", "headcount": 1500, "desc": "北藝大劇院週日親子午場，散場請加強基河路路口號誌與親子行人保護。", "updated_at": "2026-12-03 11:38"}, {"sortKey": "20270116-arena-grasshopper1", "sheet": "台北小巨蛋", "sheets": ["台北小巨蛋"], "month": "1月", "date": "2027/01/16 (六)", "day_type": "weekend", "time": "19:00-22:00", "title": "草蜢 THREE IN LOVE 演唱會 2027－台北站 (D1)", "venue": "arena", "type": "concert", "category": "concert", "station": "捷運台北小巨蛋站", "headcount": 11000, "desc": "小巨蛋首場（18:00開放入場、19:00開演，官方預估約22:00結束），散場時段請加強電扶梯與站內出口動線引導。", "updated_at": "2026-12-07 07:21"}, {"sortKey": "20270116-tmc-akmu", "sheet": "北流北藝活動", "sheets": ["北流北藝活動"], "month": "1月", "date": "2027/01/16 (六)", "day_type": "weekend", "time": "18:00-20:30", "title": "AKMU ASIA TOUR 2027 [AKDONGDEUL] 台北站", "venue": "tmc", "type": "concert", "category": "concert", "station": "捷運昆陽站", "headcount": 5000, "desc": "韓國雙人組合樂童音樂家北流表演廳滿座專場，散場請加密板南線昆陽站班次。", "updated_at": "2026-12-03 11:38"}, {"sortKey": "20270117-arena-grasshopper2", "sheet": "台北小巨蛋", "sheets": ["台北小巨蛋"], "month": "1月", "date": "2027/01/17 (日)", "day_type": "weekend", "time": "18:00-21:00", "title": "草蜢 THREE IN LOVE 演唱會 2027－台北站 (D2)", "venue": "arena", "type": "concert", "category": "concert", "station": "捷運台北小巨蛋站", "headcount": 11000, "desc": "小巨蛋第二場（17:00開放入場、18:00開演，官方預估約21:00結束），週日晚間散場請維持捷運台北小巨蛋站月台候車秩序。", "updated_at": "2026-12-07 07:21"}, {"sortKey": "20270122-dome-csat1", "sheet": "校園活動與學期考試", "sheets": ["校園活動與學期考試"], "month": "1月", "date": "2027/01/22 (五)", "day_type": "weekday", "time": "08:30-17:00", "title": "116學年度大學學科能力測驗（第1日）", "venue": "various_hs", "type": "exam", "category": "exam", "station": "捷運善導寺站", "headcount": 35000, "desc": "【多考場分散，此為代表站點】116學年度學科能力測驗第一日，考場遍布雙北多所高中職與大專院校（含善導寺、台北車站、公館、古亭、大安、士林等沿線考區），開考前及午後散場時段各考區鄰近捷運站人潮眾多。", "updated_at": "2026-12-07 12:08"}, {"sortKey": "20270122-dome-jolin", "sheet": "小區市集", "sheets": ["小區市集", "大巨蛋"], "month": "1月", "date": "2027/01/22 (五)", "day_type": "weekday", "time": "19:30-22:30", "title": "蔡依林《PLEASURE》世界巡迴演唱會 台北大巨蛋場 (D1)", "venue": "dome", "type": "concert", "category": "concert", "station": "捷運國父紀念館站", "headcount": 40000, "desc": "華語天后大巨蛋六場巡演首場，週五下班尖峰與演唱會進場人潮重疊，國父紀念館站啟動重點疏導。", "updated_at": "2026-12-07 11:48"}, {"sortKey": "20270122-dome-jolin1", "sheet": "台北小巨蛋", "sheets": ["台北小巨蛋"], "month": "1月", "date": "2027/01/22 (五)", "day_type": "weekday", "time": "19:30-22:30", "title": "凱基銀行 JOLIN 蔡依林 PLEASURE 世界巡迴演唱會 TAIPEI 2027 (第1場)", "venue": "dome", "type": "concert", "category": "concert", "station": "捷運國父紀念館站", "headcount": 40000, "desc": "大巨蛋6場系列首場（19:30開演，結束時間推估約22:30），進場與週五下班尖峰重疊，散場請加強板南線班次調度與出口引導。", "updated_at": "2026-12-07 07:21"}, {"sortKey": "20270122-various-gsat", "sheet": "校園活動與學期考試", "sheets": ["校園活動與學期考試"], "month": "1月", "date": "2027/01/22 (五)", "day_type": "weekday", "time": "08:00-17:00", "title": "116學年度大學學科能力測驗（第1日）", "venue": "various_hs", "type": "exam", "category": "exam", "station": "捷運大安站", "headcount": 15000, "desc": "全國高中學測首日，文湖線沿線各考場學校周邊（如大安、木柵、內湖、大直等站）上午08:00前與午後16:30後有考生與陪考人潮。", "updated_at": "2026-12-07 11:16"}, {"sortKey": "20270123-dome-csat2", "sheet": "校園活動與學期考試", "sheets": ["校園活動與學期考試"], "month": "1月", "date": "2027/01/23 (六)", "day_type": "weekend", "time": "08:30-17:00", "title": "116學年度大學學科能力測驗（第2日）", "venue": "various_hs", "type": "exam", "category": "exam", "station": "捷運善導寺站", "headcount": 35000, "desc": "【多考場分散，此為代表站點】116學年度大學學科能力測驗第二日，假日考生及陪考家長往返雙北各高中職與大專考區頻繁，請留意善導寺、台北車站、公館、古亭等沿線捷運站疏運。", "updated_at": "2026-12-07 12:08"}, {"sortKey": "20270123-dome-jolin", "sheet": "小區市集", "sheets": ["小區市集", "大巨蛋"], "month": "1月", "date": "2027/01/23 (六)", "day_type": "weekend", "time": "19:00-22:00", "title": "蔡依林《PLEASURE》世界巡迴演唱會 台北大巨蛋場 (D2)", "venue": "dome", "type": "concert", "category": "concert", "station": "捷運國父紀念館站", "headcount": 40000, "desc": "臺北大巨蛋週末主場，散場人潮集中於22:00前後，啟動板南線加密班距與連通道單向管制。", "updated_at": "2026-12-07 11:48"}, {"sortKey": "20270123-dome-jolin2", "sheet": "台北小巨蛋", "sheets": ["台北小巨蛋"], "month": "1月", "date": "2027/01/23 (六)", "day_type": "weekend", "time": "18:00-21:00", "title": "凱基銀行 JOLIN 蔡依林 PLEASURE 世界巡迴演唱會 TAIPEI 2027 (第2場)", "venue": "dome", "type": "concert", "category": "concert", "station": "捷運國父紀念館站", "headcount": 40000, "desc": "大巨蛋系列第2場（18:00開演，結束時間推估約21:00），預估觀演人潮約4萬人，散場請加強國父紀念館站人潮管制與分流。", "updated_at": "2026-12-07 07:21"}, {"sortKey": "20270123-school-gsat", "sheet": "升學、國考", "sheets": ["升學、國考"], "month": "1月", "date": "2027/01/23 (六)", "day_type": "weekend", "time": "08:00-17:00", "title": "116學年度學科能力測驗（第一天）", "venue": "school", "type": "exam", "category": "exam", "station": "捷運中正紀念堂站、捷運大安站、捷運善導寺站、捷運板橋站、捷運新莊站、捷運七張站", "headcount": 65000, "desc": "全國高中升學學測，雙北考場眾多（建國中學、師大附中、成功高中、板橋高中、新莊高中、新店高中等），07:30 起湧現大量考生人潮。", "updated_at": "2026-11-30 15:50"}, {"sortKey": "20270123-tmc-changmin", "sheet": "北流北藝活動", "sheets": ["北流北藝活動"], "month": "1月", "date": "2027/01/23 (六)", "day_type": "weekend", "time": "18:00-20:30", "title": "MAX CHANGMIN LIVE SESSION：RESONANCE in TAIPEI", "venue": "tmc", "type": "concert", "category": "concert", "station": "捷運昆陽站", "headcount": 1800, "desc": "東方神起昌珉北流 Legacy TERA 專場，與表演廳Tizzy Bac同日，加強昆陽站疏運。", "updated_at": "2026-12-03 11:38"}, {"sortKey": "20270123-tmc-tizzybac", "sheet": "北流北藝活動", "sheets": ["北流北藝活動"], "month": "1月", "date": "2027/01/23 (六)", "day_type": "weekend", "time": "19:30-22:00", "title": "Tizzy Bac《我想你會變成20這樣都是我害的》演唱會", "venue": "tmc", "type": "concert", "category": "concert", "station": "捷運昆陽站", "headcount": 5000, "desc": "北流表演廳20週年專場演唱會，22:00散場高峰請加強昆陽站月台與閘門疏運。", "updated_at": "2026-12-03 11:38"}, {"sortKey": "20270123-various-gsat", "sheet": "校園活動與學期考試", "sheets": ["校園活動與學期考試"], "month": "1月", "date": "2027/01/23 (六)", "day_type": "weekend", "time": "08:00-17:00", "title": "116學年度大學學科能力測驗（第2日）", "venue": "various_hs", "type": "exam", "category": "exam", "station": "捷運大安站", "headcount": 15000, "desc": "學測第2日，假日考場周邊人流集中於進場與考畢離場時段，建議維持考場鄰近站體秩序與安靜環境。", "updated_at": "2026-12-07 11:16"}, {"sortKey": "20270124-dome-csat3", "sheet": "校園活動與學期考試", "sheets": ["校園活動與學期考試"], "month": "1月", "date": "2027/01/24 (日)", "day_type": "weekend", "time": "08:30-17:00", "title": "116學年度大學學科能力測驗（第3日）", "venue": "various_hs", "type": "exam", "category": "exam", "station": "捷運善導寺站", "headcount": 35000, "desc": "【多考場分散，此為代表站點】116學年度大學學科能力測驗第三日，下午測驗結束後雙北各考區考生與家長集中搭乘捷運返家，需加強各考場鄰近站點散場疏運。", "updated_at": "2026-12-07 12:08"}, {"sortKey": "20270124-dome-jolin", "sheet": "小區市集", "sheets": ["小區市集", "大巨蛋"], "month": "1月", "date": "2027/01/24 (日)", "day_type": "weekend", "time": "18:00-21:00", "title": "蔡依林《PLEASURE》世界巡迴演唱會 台北大巨蛋場 (D3)", "venue": "dome", "type": "concert", "category": "concert", "station": "捷運國父紀念館站", "headcount": 40000, "desc": "臺北大巨蛋首週最終場，注意週日晚間收假與散場人潮交會。", "updated_at": "2026-12-07 11:48"}, {"sortKey": "20270124-dome-jolin3", "sheet": "台北小巨蛋", "sheets": ["台北小巨蛋"], "month": "1月", "date": "2027/01/24 (日)", "day_type": "weekend", "time": "18:00-21:00", "title": "凱基銀行 JOLIN 蔡依林 PLEASURE 世界巡迴演唱會 TAIPEI 2027 (第3場)", "venue": "dome", "type": "concert", "category": "concert", "station": "捷運國父紀念館站", "headcount": 40000, "desc": "大巨蛋系列第3場（18:00開演，結束時間推估約21:00），週日晚間散場與跨區返程旅次交會，請留意台北車站等轉乘站疏運。", "updated_at": "2026-12-07 07:21"}, {"sortKey": "20270124-school-gsat", "sheet": "升學、國考", "sheets": ["升學、國考"], "month": "1月", "date": "2027/01/24 (日)", "day_type": "weekend", "time": "08:00-17:00", "title": "116學年度學科能力測驗（第二天）", "venue": "school", "type": "exam", "category": "exam", "station": "捷運中正紀念堂站、捷運大安站、捷運善導寺站、捷運板橋站、捷運新莊站、捷運七張站", "headcount": 65000, "desc": "學測第二天，考科包含數學B、社會或自然等，中午及 17:00 散場時段雙北考場周邊捷運站人潮集中。", "updated_at": "2026-11-30 15:50"}, {"sortKey": "20270124-various-gsat", "sheet": "校園活動與學期考試", "sheets": ["校園活動與學期考試"], "month": "1月", "date": "2027/01/24 (日)", "day_type": "weekend", "time": "08:00-16:30", "title": "116學年度大學學科能力測驗（第3日）", "venue": "various_hs", "type": "exam", "category": "exam", "station": "捷運大安站", "headcount": 15000, "desc": "學測最終日，下午考畢後考生與家長集中返家，各考場對應捷運站散場人潮較明顯。", "updated_at": "2026-12-07 11:16"}, {"sortKey": "20270125-school-gsat", "sheet": "升學、國考", "sheets": ["升學、國考"], "month": "1月", "date": "2027/01/25 (一)", "day_type": "weekday", "time": "08:00-17:00", "title": "116學年度學科能力測驗（第三天）", "venue": "school", "type": "exam", "category": "exam", "station": "捷運中正紀念堂站、捷運大安站、捷運善導寺站、捷運板橋站、捷運新莊站、捷運七張站", "headcount": 60000, "desc": "學測第三天，適逢平日上班上學尖峰，考生與通勤人潮重疊，請留意板南線、淡水信義線與中和新蘆線疏運。", "updated_at": "2026-11-30 15:50"}, {"sortKey": "20270127-heping-easl", "sheet": "校園活動與學期考試", "sheets": ["校園活動與學期考試"], "month": "1月", "date": "2027/01/27 (三)", "day_type": "weekday", "time": "19:00-21:30", "title": "2026-27 PLG 臺北富邦勇士 vs 韓國釜山KCC宙斯盾（EASL）", "venue": "heping", "type": "baseball", "category": "baseball", "station": "捷運科技大樓站", "headcount": 6500, "desc": "臺北和平籃球館東亞超級聯賽主場賽事，晚間散場人潮集中於科技大樓站。", "updated_at": "2026-12-07 11:16"}, {"sortKey": "20270129-dome-jolin", "sheet": "小區市集", "sheets": ["小區市集", "大巨蛋"], "month": "1月", "date": "2027/01/29 (五)", "day_type": "weekday", "time": "19:30-22:30", "title": "蔡依林《PLEASURE》世界巡迴演唱會 台北大巨蛋場 (D4)", "venue": "dome", "type": "concert", "category": "concert", "station": "捷運國父紀念館站", "headcount": 40000, "desc": "臺北大巨蛋第二週首場，週五晚間進場人潮集中，加強國父紀念館站閘門引導。", "updated_at": "2026-12-07 11:48"}, {"sortKey": "20270129-dome-jolin4", "sheet": "台北小巨蛋", "sheets": ["台北小巨蛋"], "month": "1月", "date": "2027/01/29 (五)", "day_type": "weekday", "time": "19:30-22:30", "title": "凱基銀行 JOLIN 蔡依林 PLEASURE 世界巡迴演唱會 TAIPEI 2027 (第4場)", "venue": "dome", "type": "concert", "category": "concert", "station": "捷運國父紀念館站", "headcount": 40000, "desc": "大巨蛋系列第4場（19:30開演，結束時間推估約22:30），農曆年前週五晚間場次，請提早宣導進場動線並於散場時加強板南線疏運。", "updated_at": "2026-12-07 07:21"}, {"sortKey": "20270129-tmc-easyweeds", "sheet": "北流北藝活動", "sheets": ["北流北藝活動"], "month": "1月", "date": "2027/01/29 (五)", "day_type": "weekday", "time": "19:30-21:45", "title": "【衝突的意義_Mastering】溫室雜草專輯發片最大場", "venue": "tmc", "type": "concert", "category": "concert", "station": "捷運昆陽站", "headcount": 1800, "desc": "北流 Legacy TERA 專場演唱會，週五晚間21:45散場留意市民大道八段人流動線。", "updated_at": "2026-12-03 11:38"}, {"sortKey": "20270130-dome-jolin", "sheet": "小區市集", "sheets": ["小區市集", "大巨蛋"], "month": "1月", "date": "2027/01/30 (六)", "day_type": "weekend", "time": "19:00-22:00", "title": "蔡依林《PLEASURE》世界巡迴演唱會 台北大巨蛋場 (D5)", "venue": "dome", "type": "concert", "category": "concert", "station": "捷運國父紀念館站", "headcount": 40000, "desc": "臺北大巨蛋週末場次，啟動周邊交通管制與捷運站體進離場分流。", "updated_at": "2026-12-07 11:48"}, {"sortKey": "20270130-dome-jolin5", "sheet": "台北小巨蛋", "sheets": ["台北小巨蛋"], "month": "1月", "date": "2027/01/30 (六)", "day_type": "weekend", "time": "18:00-21:00", "title": "凱基銀行 JOLIN 蔡依林 PLEASURE 世界巡迴演唱會 TAIPEI 2027 (第5場)", "venue": "dome", "type": "concert", "category": "concert", "station": "捷運國父紀念館站", "headcount": 40000, "desc": "大巨蛋系列第5場（18:00開演，結束時間推估約21:00），週末晚間散場人潮集中，建議引導部分旅客分散至鄰近捷運站搭車。", "updated_at": "2026-12-07 07:21"}, {"sortKey": "20270130-heping-plg", "sheet": "校園活動與學期考試", "sheets": ["校園活動與學期考試"], "month": "1月", "date": "2027/01/30 (六)", "day_type": "weekend", "time": "17:00-19:30", "title": "2026-27 PLG 臺北富邦勇士 vs 台鋼獵鷹", "venue": "heping", "type": "baseball", "category": "baseball", "station": "捷運科技大樓站", "headcount": 6500, "desc": "職籃週末主場賽事，傍晚散場人潮與和平東路車流交會，留意站體出入口疏導。", "updated_at": "2026-12-07 11:16"}, {"sortKey": "20270130-tmc-unus", "sheet": "北流北藝活動", "sheets": ["北流北藝活動"], "month": "1月", "date": "2027/01/30 (六)", "day_type": "weekend", "time": "18:30-20:30", "title": "U:NUS《U:NFOLD：SOMEDAY》LIVE CONCERT IN TAIPEI", "venue": "tmc", "type": "concert", "category": "concert", "station": "捷運昆陽站", "headcount": 3000, "desc": "北流戶外表演空間專場演唱會（約120分鐘），散場人潮集中往昆陽站與南港站。", "updated_at": "2026-12-03 11:38"}, {"sortKey": "20270131-dome-jolin", "sheet": "小區市集", "sheets": ["小區市集", "大巨蛋"], "month": "1月", "date": "2027/01/31 (日)", "day_type": "weekend", "time": "18:00-21:00", "title": "蔡依林《PLEASURE》世界巡迴演唱會 台北大巨蛋場 (D6)", "venue": "dome", "type": "concert", "category": "concert", "station": "捷運國父紀念館站", "headcount": 40000, "desc": "蔡依林大巨蛋六場巡演最終場，同步松菸冬日藏書祭收官日，國父紀念館站加強人流疏運。", "updated_at": "2026-12-07 11:48"}, {"sortKey": "20270131-dome-jolin6", "sheet": "台北小巨蛋", "sheets": ["台北小巨蛋"], "month": "1月", "date": "2027/01/31 (日)", "day_type": "weekend", "time": "18:00-21:00", "title": "凱基銀行 JOLIN 蔡依林 PLEASURE 世界巡迴演唱會 TAIPEI 2027 (第6場)", "venue": "dome", "type": "concert", "category": "concert", "station": "捷運國父紀念館站", "headcount": 40000, "desc": "大巨蛋系列最終場（18:00開演，結束時間推估約21:00），散場峰值可能略延後，請維持站務人力與板南線彈性班次調度。", "updated_at": "2026-12-07 07:21"}, {"sortKey": "20270131-heping-plg", "sheet": "校園活動與學期考試", "sheets": ["校園活動與學期考試"], "month": "1月", "date": "2027/01/31 (日)", "day_type": "weekend", "time": "17:00-19:30", "title": "2026-27 PLG 臺北富邦勇士 vs 洋基工程方舟", "venue": "heping", "type": "baseball", "category": "baseball", "station": "捷運科技大樓站", "headcount": 6200, "desc": "職籃週末主場賽事，19:30左右散場，文湖線往忠孝復興轉乘人潮增加。", "updated_at": "2026-12-07 11:16"}, {"sortKey": "20270131-tmc-fiftyfifty", "sheet": "北流北藝活動", "sheets": ["北流北藝活動"], "month": "1月", "date": "2027/01/31 (日)", "day_type": "weekend", "time": "18:00-20:30", "title": "2026-27 FIFTY FIFTY Asia Fancon Tour [Still LoBubble] IN TAIPEI", "venue": "tmc", "type": "concert", "category": "concert", "station": "捷運昆陽站", "headcount": 1800, "desc": "韓國女團北流 Legacy TERA 專場，20:30散場加強昆陽站進站分流。", "updated_at": "2026-12-03 11:38"}, {"sortKey": "20270213-ntpc-novelbright", "sheet": "小區市集", "sheets": ["小區市集"], "month": "2月", "date": "2027/02/13 (六)", "day_type": "weekend", "time": "18:00-21:00", "title": "Novelbright 2027 台灣專場演唱會", "venue": "ntpc", "type": "concert", "category": "concert", "station": "捷運頭前庄站 / 捷運新北產業園區站", "headcount": 8000, "desc": "日本搖滾樂團於新北市工商展覽中心開唱，鄰近環狀線及新莊線轉乘站，留意散場接駁人潮。", "updated_at": "2026-12-07 11:48"}, {"sortKey": "20270217-heping-plg", "sheet": "校園活動與學期考試", "sheets": ["校園活動與學期考試"], "month": "2月", "date": "2027/02/17 (三)", "day_type": "weekday", "time": "19:00-21:30", "title": "2026-27 PLG 臺北富邦勇士 vs 台鋼獵鷹", "venue": "heping", "type": "baseball", "category": "baseball", "station": "捷運科技大樓站", "headcount": 6200, "desc": "臺北和平籃球館主場賽事，晚間21:00後散場人潮集中，注意科技大樓站月台分流。", "updated_at": "2026-12-07 11:16"}, {"sortKey": "20270219-heping-plg", "sheet": "校園活動與學期考試", "sheets": ["校園活動與學期考試"], "month": "2月", "date": "2027/02/19 (五)", "day_type": "weekday", "time": "19:00-21:30", "title": "2026-27 PLG 臺北富邦勇士 vs 洋基工程方舟", "venue": "heping", "type": "baseball", "category": "baseball", "station": "捷運科技大樓站", "headcount": 6500, "desc": "週五晚間主場賽事，賽後散場人潮與假日出遊人流疊加，建議加強站務引導。", "updated_at": "2026-12-07 11:16"}, {"sortKey": "20270220-test_center-prelim", "sheet": "升學、國考", "sheets": ["升學、國考"], "month": "2月", "date": "2027/02/20 (六)", "day_type": "weekend", "time": "08:30-17:00", "title": "116年公務人員初等考試（預估）", "venue": "test_center", "type": "exam", "category": "exam", "station": "捷運景美站、捷運萬芳醫院站、捷運板橋站", "headcount": 14000, "desc": "考選部國家考試，不限學歷報考人數眾多，臺北考區集中於國家考場及周邊學校（景美站、萬芳醫院站），新北考區多設於板橋周邊學校。", "updated_at": "2026-11-30 15:50"}, {"sortKey": "20270220-tmc-hyukoh", "sheet": "北流北藝活動", "sheets": ["北流北藝活動"], "month": "2月", "date": "2027/02/20 (六)", "day_type": "weekend", "time": "19:00-21:30", "title": "HYUKOH [33] TOUR TAIPEI", "venue": "tmc", "type": "concert", "category": "concert", "station": "捷運昆陽站", "headcount": 5000, "desc": "韓國獨立樂團 HYUKOH 北流表演廳專場，21:30散場人潮集中往昆陽站，需加派引導。", "updated_at": "2026-12-03 11:38"}, {"sortKey": "20270221-heping-plg", "sheet": "校園活動與學期考試", "sheets": ["校園活動與學期考試"], "month": "2月", "date": "2027/02/21 (日)", "day_type": "weekend", "time": "17:00-19:30", "title": "2026-27 PLG 臺北富邦勇士 vs 桃園璞園領航猿", "venue": "heping", "type": "baseball", "category": "baseball", "station": "捷運科技大樓站", "headcount": 6800, "desc": "職籃週末焦點賽事，傍晚散場人潮較多，留意科技大樓站進站排隊情形。", "updated_at": "2026-12-07 11:16"}, {"sortKey": "20270227-dome-seibu1", "sheet": "台北小巨蛋", "sheets": ["台北小巨蛋", "大巨蛋"], "month": "2月", "date": "2027/02/27 (六)", "day_type": "weekend", "time": "17:00-20:30", "title": "Kintone Presents 西武獅台灣系列賽（統一7-ELEVEN獅 VS 埼玉西武獅）", "venue": "dome", "type": "baseball", "category": "baseball", "station": "捷運國父紀念館站", "headcount": 35000, "desc": "228連假大巨蛋棒球交流賽首日（結束時間推估約20:30），連假旅次疊加，賽後散場請加強國父紀念館站出入口引導與月台疏運。", "updated_at": "2026-12-07 07:21"}, {"sortKey": "20270228-dome-seibu2", "sheet": "台北小巨蛋", "sheets": ["台北小巨蛋", "大巨蛋"], "month": "2月", "date": "2027/02/28 (日)", "day_type": "weekend", "time": "17:00-20:30", "title": "Kintone Presents 西武獅台灣系列賽（中信兄弟 VS 埼玉西武獅）", "venue": "dome", "type": "baseball", "category": "baseball", "station": "捷運國父紀念館站", "headcount": 38000, "desc": "228連假大巨蛋棒球交流賽第二日（結束時間推估約20:30），觀賽人潮集中，散場請啟動板南線加密班次與站內分流管制。", "updated_at": "2026-12-07 07:21"}, {"sortKey": "20270301-zhongshan-mrtlightend", "sheet": "小區市集", "sheets": ["小區市集"], "month": "3月", "date": "2027/03/01 (一)", "day_type": "weekday", "time": "17:00-22:00", "title": "2026捷運光聚落《夜光台北》燈飾展閉幕最終日", "venue": "zhongshan", "type": "exhibit", "category": "other", "station": "捷運中山站 / 捷運雙連站 / 捷運大安森林公園站", "headcount": 15000, "desc": "心中山與心雙連線形公園燈飾展最終日，把握最後賞燈人潮，維持站體動線順暢。", "updated_at": "2026-12-07 11:48"}, {"sortKey": "20270306-arena-larc1", "sheet": "台北小巨蛋", "sheets": ["台北小巨蛋"], "month": "3月", "date": "2027/03/06 (六)", "day_type": "weekend", "time": "19:30-22:30", "title": "L'Arc-en-Ciel 彩虹樂團 35th L'Anniversary TOUR -BEYOND- in TAIPEI (D1)", "venue": "arena", "type": "concert", "category": "concert", "station": "捷運台北小巨蛋站", "headcount": 12000, "desc": "小巨蛋專場首日（19:30開演，結束時間推估約22:30），散場時間較晚，請加強捷運台北小巨蛋站出入口引導與末段班次疏運。", "updated_at": "2026-12-07 07:21"}, {"sortKey": "20270306-songshan-hermarket", "sheet": "小區市集", "sheets": ["小區市集"], "month": "3月", "date": "2027/03/06 (六)", "day_type": "weekend", "time": "11:00-19:00", "title": "2027 HER MARKET 她市集 (D1) 暨 GLAY 台北流行音樂中心演唱會 (D1)", "venue": "songshan", "type": "exhibit", "category": "concert", "station": "捷運國父紀念館站 / 捷運昆陽站", "headcount": 20000, "desc": "松菸南向製菸工廠大型女性創作者市集，同晚日本搖滾天團GLAY於北流開唱，板南線沿線加強疏導。", "updated_at": "2026-12-07 11:48"}, {"sortKey": "20270306-tmc-glayd1", "sheet": "北流北藝活動", "sheets": ["北流北藝活動"], "month": "3月", "date": "2027/03/06 (六)", "day_type": "weekend", "time": "19:00-21:45", "title": "GLAY 2027 Taipei LIVE「EXOFIRE」 (D1)", "venue": "tmc", "type": "concert", "category": "concert", "station": "捷運昆陽站", "headcount": 5000, "desc": "日本搖滾天團 GLAY 睽違9年來台，北流表演廳首場滿座，21:45散場請加密板南線班次。", "updated_at": "2026-12-03 11:38"}, {"sortKey": "20270307-arena-larc2", "sheet": "台北小巨蛋", "sheets": ["台北小巨蛋"], "month": "3月", "date": "2027/03/07 (日)", "day_type": "weekend", "time": "19:30-22:30", "title": "L'Arc-en-Ciel 彩虹樂團 35th L'Anniversary TOUR -BEYOND- in TAIPEI (D2)", "venue": "arena", "type": "concert", "category": "concert", "station": "捷運台北小巨蛋站", "headcount": 12000, "desc": "小巨蛋專場第二日（19:30開演，結束時間推估約22:30），週日晚間散場請留意各線轉乘銜接與月台候車秩序。", "updated_at": "2026-12-07 07:21"}, {"sortKey": "20270307-songshan-hermarket", "sheet": "小區市集", "sheets": ["小區市集"], "month": "3月", "date": "2027/03/07 (日)", "day_type": "weekend", "time": "11:00-19:00", "title": "2027 HER MARKET 她市集 (D2) 暨 GLAY 台北流行音樂中心演唱會 (D2)", "venue": "songshan", "type": "exhibit", "category": "concert", "station": "捷運國父紀念館站 / 捷運昆陽站", "headcount": 20000, "desc": "松菸她市集與北流GLAY演唱會雙日最終場，傍晚散場人潮集中於板南線各站。", "updated_at": "2026-12-07 11:48"}, {"sortKey": "20270307-tmc-glayd2", "sheet": "北流北藝活動", "sheets": ["北流北藝活動"], "month": "3月", "date": "2027/03/07 (日)", "day_type": "weekend", "time": "18:00-20:45", "title": "GLAY 2027 Taipei LIVE「EXOFIRE」 (D2)", "venue": "tmc", "type": "concert", "category": "concert", "station": "捷運昆陽站", "headcount": 5000, "desc": "GLAY 北流表演廳第二場，20:45散場適逢週日晚間尖峰，加強昆陽站與南港站疏運。", "updated_at": "2026-12-03 11:38"}, {"sortKey": "20270313-dome-pccu", "sheet": "校園活動與學期考試", "sheets": ["校園活動與學期考試"], "month": "3月", "date": "2027/03/13 (六)", "day_type": "weekend", "time": "08:30-16:30", "title": "中國文化大學校慶運動會", "venue": "pccu_gym", "type": "corporate", "category": "other", "station": "捷運劍潭站", "headcount": 10000, "desc": "【公車轉乘疏散點】中國文化大學位於陽明山華岡（無捷運直達），校慶運動會師生與校友多於捷運劍潭站轉乘紅5、260等公車或校慶專車上山，散場時段需留意劍潭站公車轉乘人潮。", "updated_at": "2026-12-07 12:08"}, {"sortKey": "20270313-test_center-firstp", "sheet": "升學、國考", "sheets": ["升學、國考"], "month": "3月", "date": "2027/03/13 (六)", "day_type": "weekend", "time": "08:30-17:00", "title": "116年第一次專門職業及技術人員高等考試醫師中醫師考試分階段考試", "venue": "test_center", "type": "exam", "category": "exam", "station": "捷運景美站、捷運萬芳醫院站", "headcount": 5000, "desc": "國家專技醫事人員電腦化測驗，臺北考區集中於考選部國家考場（近捷運景美站、萬芳醫院站），需轉乘公車或步行前往。", "updated_at": "2026-11-30 15:50"}, {"sortKey": "20270313-tmc-dokyungsoo1", "sheet": "北流北藝活動", "sheets": ["北流北藝活動"], "month": "3月", "date": "2027/03/13 (六)", "day_type": "weekend", "time": "18:00-20:30", "title": "2026-2027 DOH KYUNG SOO CONCERT TOUR [DAY OFF] 台北站 (D1)", "venue": "tmc", "type": "concert", "category": "concert", "station": "捷運昆陽站", "headcount": 5000, "desc": "都敬秀北流表演廳首場演唱會，20:30散場尖峰請加密板南線昆陽站班次。", "updated_at": "2026-12-03 11:38"}, {"sortKey": "20270313-tmc-goatank", "sheet": "北流北藝活動", "sheets": ["北流北藝活動"], "month": "3月", "date": "2027/03/13 (六)", "day_type": "weekend", "time": "19:00-21:15", "title": "王謙 Goatak【memories】專輯演唱會", "venue": "tmc", "type": "concert", "category": "concert", "station": "捷運昆陽站", "headcount": 1800, "desc": "北流 Legacy TERA 專場演唱會，與表演廳都敬秀專場同日，加強昆陽站分流管制。", "updated_at": "2026-12-03 11:38"}, {"sortKey": "20270314-tmc-dokyungsoo2", "sheet": "北流北藝活動", "sheets": ["北流北藝活動"], "month": "3月", "date": "2027/03/14 (日)", "day_type": "weekend", "time": "17:00-19:30", "title": "2026-2027 DOH KYUNG SOO CONCERT TOUR [DAY OFF] 台北站 (D2)", "venue": "tmc", "type": "concert", "category": "concert", "station": "捷運昆陽站", "headcount": 5000, "desc": "都敬秀北流表演廳第二場，19:30散場適逢週日晚間返程尖峰，加強月台疏運。", "updated_at": "2026-12-03 11:38"}, {"sortKey": "20270316-tainex-sc", "sheet": "小區市集", "sheets": ["小區市集"], "month": "3月", "date": "2027/03/16 (二)", "day_type": "weekday", "time": "09:30-17:30", "title": "2027智慧城市展暨2050淨零城市展（第1日）", "venue": "tainex", "type": "exhibit", "category": "other", "station": "捷運南港展覽館站", "headcount": 30000, "desc": "南港展覽館2館大型國際展會首日，國內外參展與洽商專業人士多，上午尖峰與傍晚散場人流密集。", "updated_at": "2026-12-07 11:16"}, {"sortKey": "20270317-tainex-sc", "sheet": "小區市集", "sheets": ["小區市集"], "month": "3月", "date": "2027/03/17 (三)", "day_type": "weekday", "time": "09:30-17:30", "title": "2027智慧城市展暨2050淨零城市展（第2日）", "venue": "tainex", "type": "exhibit", "category": "other", "station": "捷運南港展覽館站", "headcount": 32000, "desc": "智慧城市與淨零城市展第2日，論壇與展區交流人潮旺盛，南港展覽館站與南港軟體園區站周邊人流活躍。", "updated_at": "2026-12-07 11:16"}, {"sortKey": "20270318-tainex-sc", "sheet": "小區市集", "sheets": ["小區市集"], "month": "3月", "date": "2027/03/18 (四)", "day_type": "weekday", "time": "09:30-17:30", "title": "2027智慧城市展暨2050淨零城市展（第3日）", "venue": "tainex", "type": "exhibit", "category": "other", "station": "捷運南港展覽館站", "headcount": 32000, "desc": "展會第3日，下午至傍晚離場人潮較多，建議留意文湖線往南港軟體園區及忠孝復興方向班距與候車空間。", "updated_at": "2026-12-07 11:16"}, {"sortKey": "20270319-tainex-sc", "sheet": "小區市集", "sheets": ["小區市集"], "month": "3月", "date": "2027/03/19 (五)", "day_type": "weekday", "time": "09:30-17:00", "title": "2027智慧城市展暨2050淨零城市展（第4日）", "venue": "tainex", "type": "exhibit", "category": "other", "station": "捷運南港展覽館站", "headcount": 28000, "desc": "智慧城市展閉幕日，下午16:30起散場人潮與週五下班通勤人潮重疊，為本檔期疏導重點時段。", "updated_at": "2026-12-07 11:16"}, {"sortKey": "20270319-tpac-greyboy1", "sheet": "北流北藝活動", "sheets": ["北流北藝活動"], "month": "3月", "date": "2027/03/19 (五)", "day_type": "weekday", "time": "19:30-21:10", "title": "2027同黨劇團《灰男孩》 (第1場)", "venue": "tpac", "type": "exhibit", "category": "other", "station": "捷運劍潭站", "headcount": 600, "desc": "北藝藍盒子劇場演出（全長約95分鐘），晚間散場人流平穩，留意劍潭站動線。", "updated_at": "2026-12-03 11:38"}, {"sortKey": "20270320-dome-mj116", "sheet": "小區市集", "sheets": ["小區市集", "台北小巨蛋", "大巨蛋"], "month": "3月", "date": "2027/03/20 (六)", "day_type": "weekend", "time": "19:00-22:00", "title": "頑童MJ116《OGS》台北大巨蛋演唱會 (D1)", "venue": "dome", "type": "concert", "category": "concert", "station": "捷運國父紀念館站", "headcount": 40000, "desc": "大巨蛋專場首日（19:00開演，結束時間推估約22:00），散場人潮集中往捷運國父紀念館站移動，請加強出口引導與閘門疏運。", "updated_at": "2026-12-07 11:48"}, {"sortKey": "20270320-dome-ntpu", "sheet": "校園活動與學期考試", "sheets": ["校園活動與學期考試"], "month": "3月", "date": "2027/03/20 (六)", "day_type": "weekend", "time": "08:30-16:30", "title": "國立臺北大學校慶運動會", "venue": "ntpu_track", "type": "corporate", "category": "other", "station": "捷運永寧站", "headcount": 12000, "desc": "【公車轉乘疏散點】國立臺北大學（三峽校區為主）校慶運動會，師生與校友多透過捷運永寧站轉乘公車往返三峽，請留意轉運人潮。", "updated_at": "2026-12-07 12:08"}, {"sortKey": "20270320-heping-plg", "sheet": "校園活動與學期考試", "sheets": ["校園活動與學期考試"], "month": "3月", "date": "2027/03/20 (六)", "day_type": "weekend", "time": "17:00-19:30", "title": "2026-27 PLG 臺北富邦勇士 vs 桃園璞園領航猿", "venue": "heping", "type": "baseball", "category": "baseball", "station": "捷運科技大樓站", "headcount": 6800, "desc": "職籃週末主場賽事，傍晚19:30左右散場人潮集中，注意科技大樓站周邊人行道與出入口動線。", "updated_at": "2026-12-07 11:16"}, {"sortKey": "20270320-tpac-greyboy2", "sheet": "北流北藝活動", "sheets": ["北流北藝活動"], "month": "3月", "date": "2027/03/20 (六)", "day_type": "weekend", "time": "14:30-16:40", "title": "2027同黨劇團《灰男孩》 (第2場/含演後座談)", "venue": "tpac", "type": "exhibit", "category": "other", "station": "捷運劍潭站", "headcount": 600, "desc": "北藝藍盒子劇場週末午場（含演後座談），散場銜接傍晚士林夜市人潮。", "updated_at": "2026-12-03 11:38"}, {"sortKey": "20270321-dome-mj116", "sheet": "小區市集", "sheets": ["小區市集", "台北小巨蛋", "大巨蛋"], "month": "3月", "date": "2027/03/21 (日)", "day_type": "weekend", "time": "18:00-21:00", "title": "頑童MJ116《OGS》台北大巨蛋演唱會 (D2)", "venue": "dome", "type": "concert", "category": "concert", "station": "捷運國父紀念館站", "headcount": 40000, "desc": "大巨蛋專場第二日（18:00開演，結束時間推估約21:00），週日晚間散場請加強國父紀念館站與周邊站點分流疏導。", "updated_at": "2026-12-07 11:48"}, {"sortKey": "20270321-heping-plg", "sheet": "校園活動與學期考試", "sheets": ["校園活動與學期考試"], "month": "3月", "date": "2027/03/21 (日)", "day_type": "weekend", "time": "17:00-19:30", "title": "2026-27 PLG 臺北富邦勇士 vs 洋基工程方舟", "venue": "heping", "type": "baseball", "category": "baseball", "station": "捷運科技大樓站", "headcount": 6200, "desc": "職籃週末主場賽事，散場時段人流較多，建議引導旅客分散至大安站或使用站內電扶梯。", "updated_at": "2026-12-07 11:16"}, {"sortKey": "20270321-tpac-greyboy3", "sheet": "北流北藝活動", "sheets": ["北流北藝活動"], "month": "3月", "date": "2027/03/21 (日)", "day_type": "weekend", "time": "14:30-16:10", "title": "2027同黨劇團《灰男孩》 (第3場)", "venue": "tpac", "type": "exhibit", "category": "other", "station": "捷運劍潭站", "headcount": 600, "desc": "北藝藍盒子劇場週日下午場，散場引導觀眾步行至捷運劍潭站。", "updated_at": "2026-12-03 11:38"}, {"sortKey": "20270326-tpac-greyboy4", "sheet": "北流北藝活動", "sheets": ["北流北藝活動"], "month": "3月", "date": "2027/03/26 (五)", "day_type": "weekday", "time": "19:30-21:10", "title": "2027同黨劇團《灰男孩》 (第4場)", "venue": "tpac", "type": "exhibit", "category": "other", "station": "捷運劍潭站", "headcount": 600, "desc": "北藝藍盒子劇場週五晚場，散場適逢士林夜市人潮，注意基河路通行秩序。", "updated_at": "2026-12-03 11:38"}, {"sortKey": "20270327-dome-cpblopen", "sheet": "台北小巨蛋", "sheets": ["台北小巨蛋"], "month": "3月", "date": "2027/03/27 (六)", "day_type": "weekend", "time": "17:05-20:30", "title": "2027 中華職棒 38 年開幕戰（中信兄弟 VS 味全龍）", "venue": "dome", "type": "baseball", "category": "baseball", "station": "捷運國父紀念館站", "headcount": 40000, "desc": "大巨蛋中職2027年賽季開幕戰（結束時間推估約20:30），預估滿場觀賽人潮約4萬人，賽後請啟動板南線加密班次與出口管制。", "updated_at": "2026-12-07 07:21"}, {"sortKey": "20270327-tpac-greyboy5", "sheet": "北流北藝活動", "sheets": ["北流北藝活動"], "month": "3月", "date": "2027/03/27 (六)", "day_type": "weekend", "time": "14:30-16:40", "title": "2027同黨劇團《灰男孩》 (第5場/含演後座談)", "venue": "tpac", "type": "exhibit", "category": "other", "station": "捷運劍潭站", "headcount": 600, "desc": "北藝藍盒子劇場週末午場（含演後座談），維持劍潭站1號出口順暢。", "updated_at": "2026-12-03 11:38"}, {"sortKey": "20270328-dome-cpblg2", "sheet": "台北小巨蛋", "sheets": ["台北小巨蛋"], "month": "3月", "date": "2027/03/28 (日)", "day_type": "weekend", "time": "17:05-20:30", "title": "2027 中華職棒例行賽 開幕週（富邦悍將 VS 味全龍）", "venue": "dome", "type": "baseball", "category": "baseball", "station": "捷運國父紀念館站", "headcount": 30000, "desc": "大巨蛋中職開幕週第二天賽事（結束時間推估約20:30），週日晚間散場請加強捷運國父紀念館站進站閘門與月台疏導。", "updated_at": "2026-12-07 07:21"}, {"sortKey": "20270328-songshan-thezodiac", "sheet": "小區市集", "sheets": ["小區市集"], "month": "3月", "date": "2027/03/28 (日)", "day_type": "weekend", "time": "10:00-18:00", "title": "THE ZODIAC｜十二生肖展 閉幕最終日 (松山文創園區)", "venue": "songshan", "type": "exhibit", "category": "other", "station": "捷運國父紀念館站", "headcount": 8000, "desc": "松山文創園區跨年檔期大型主題特展閉幕最終日，假日逛展人潮平穩疏運。", "updated_at": "2026-12-07 11:48"}, {"sortKey": "20270328-tpac-greyboy6", "sheet": "北流北藝活動", "sheets": ["北流北藝活動"], "month": "3月", "date": "2027/03/28 (日)", "day_type": "weekend", "time": "14:30-16:10", "title": "2027同黨劇團《灰男孩》 (第6場)", "venue": "tpac", "type": "exhibit", "category": "other", "station": "捷運劍潭站", "headcount": 600, "desc": "北藝藍盒子劇場《灰男孩》最終場，散場人流平穩分散。", "updated_at": "2026-12-03 11:38"}, {"sortKey": "20270403-dome-taeyeon", "sheet": "小區市集", "sheets": ["小區市集", "台北小巨蛋", "大巨蛋"], "month": "4月", "date": "2027/04/03 (六)", "day_type": "weekend", "time": "18:00-21:30", "title": "太妍個人巡迴演唱會《TAEYEON CONCERT - F.L.Y.》台北大巨蛋場", "venue": "dome", "type": "concert", "category": "concert", "station": "捷運國父紀念館站", "headcount": 40000, "desc": "清明兒童連假大巨蛋專場（18:00開演，結束時間推估約21:00），連假旅次疊加，散場請加強板南線班次調度與出口分流。", "updated_at": "2026-12-07 11:48"}, {"sortKey": "20270403-heping-plg", "sheet": "校園活動與學期考試", "sheets": ["校園活動與學期考試"], "month": "4月", "date": "2027/04/03 (六)", "day_type": "weekend", "time": "17:00-19:30", "title": "2026-27 PLG 臺北富邦勇士 vs 桃園璞園領航猿", "venue": "heping", "type": "baseball", "category": "baseball", "station": "捷運科技大樓站", "headcount": 7000, "desc": "清明連假期間職籃主場賽事，連假出遊與看球人潮疊加，科技大樓站與大安站疏導壓力較高。", "updated_at": "2026-12-07 11:16"}, {"sortKey": "20270404-heping-plg", "sheet": "校園活動與學期考試", "sheets": ["校園活動與學期考試"], "month": "4月", "date": "2027/04/04 (日)", "day_type": "weekend", "time": "17:00-19:30", "title": "2026-27 PLG 臺北富邦勇士 vs 台鋼獵鷹", "venue": "heping", "type": "baseball", "category": "baseball", "station": "捷運科技大樓站", "headcount": 6500, "desc": "連假職籃主場賽事，傍晚散場人潮集中，建議提前掌握站體候車與轉乘人流。", "updated_at": "2026-12-07 11:16"}, {"sortKey": "20270407-heping-plg", "sheet": "校園活動與學期考試", "sheets": ["校園活動與學期考試"], "month": "4月", "date": "2027/04/07 (三)", "day_type": "weekday", "time": "19:00-21:30", "title": "2026-27 PLG 臺北富邦勇士 vs 洋基工程方舟", "venue": "heping", "type": "baseball", "category": "baseball", "station": "捷運科技大樓站", "headcount": 6000, "desc": "臺北和平籃球館平日晚間主場賽事，晚間21:00後散場人潮集中於科技大樓站。", "updated_at": "2026-12-07 11:16"}, {"sortKey": "20270409-songshan-retrofest", "sheet": "小區市集", "sheets": ["小區市集"], "month": "4月", "date": "2027/04/09 (五)", "day_type": "weekday", "time": "11:00-19:00", "title": "2027 戀舊同樂會復古市集 (D1)", "venue": "songshan", "type": "exhibit", "category": "other", "station": "捷運國父紀念館站", "headcount": 14000, "desc": "松山文創園區北向製菸工廠大型懷舊選物市集首日，國父紀念館站5號出口加強引導。", "updated_at": "2026-12-07 11:48"}, {"sortKey": "20270410-arena-milet1", "sheet": "台北小巨蛋", "sheets": ["台北小巨蛋"], "month": "4月", "date": "2027/04/10 (六)", "day_type": "weekend", "time": "19:00-22:00", "title": "milet ASIA TOUR 2027 in TAIPEI (D1)", "venue": "arena", "type": "concert", "category": "concert", "station": "捷運台北小巨蛋站", "headcount": 11500, "desc": "小巨蛋首日（19:00開演，結束時間推估約22:00），週末夜間散場人潮集中於捷運台北小巨蛋站，請留意月台候車秩序。", "updated_at": "2026-12-07 07:21"}, {"sortKey": "20270410-dome-ntue", "sheet": "校園活動與學期考試", "sheets": ["校園活動與學期考試"], "month": "4月", "date": "2027/04/10 (六)", "day_type": "weekend", "time": "08:30-16:30", "title": "國立臺北教育大學校慶運動會", "venue": "ntue_track", "type": "corporate", "category": "other", "station": "捷運科技大樓站", "headcount": 6000, "desc": "國立臺北教育大學校慶運動會，緊鄰捷運科技大樓站，步行即可抵達，請留意周邊人潮。", "updated_at": "2026-12-07 12:08"}, {"sortKey": "20270410-songshan-retrofest", "sheet": "小區市集", "sheets": ["小區市集"], "month": "4月", "date": "2027/04/10 (六)", "day_type": "weekend", "time": "11:00-19:00", "title": "2027 戀舊同樂會復古市集 (D2) 暨 milet 台北小巨蛋演唱會 (D1)", "venue": "songshan", "type": "exhibit", "category": "concert", "station": "捷運國父紀念館站 / 捷運台北小巨蛋站", "headcount": 25000, "desc": "松菸復古市集週末主場，同晚日本歌姬milet於台北小巨蛋開唱，兩大場館周邊站體加強疏導。", "updated_at": "2026-12-07 11:48"}, {"sortKey": "20270411-arena-milet2", "sheet": "台北小巨蛋", "sheets": ["台北小巨蛋"], "month": "4月", "date": "2027/04/11 (日)", "day_type": "weekend", "time": "18:00-21:00", "title": "milet ASIA TOUR 2027 in TAIPEI (D2)", "venue": "arena", "type": "concert", "category": "concert", "station": "捷運台北小巨蛋站", "headcount": 11500, "desc": "小巨蛋第二日（18:00開演，結束時間推估約21:00），週日晚間散場請加強松山新店線及南京復興站轉乘疏導。", "updated_at": "2026-12-07 07:21"}, {"sortKey": "20270411-songshan-retrofest", "sheet": "小區市集", "sheets": ["小區市集"], "month": "4月", "date": "2027/04/11 (日)", "day_type": "weekend", "time": "11:00-19:00", "title": "2027 戀舊同樂會復古市集 (D3) 暨 milet 台北小巨蛋演唱會 (D2)", "venue": "songshan", "type": "exhibit", "category": "concert", "station": "捷運國父紀念館站 / 捷運台北小巨蛋站", "headcount": 25000, "desc": "松菸復古市集與milet小巨蛋演唱會最終日，傍晚散場留意站體閘門通行。", "updated_at": "2026-12-07 11:48"}, {"sortKey": "20270416-arena-ayal1", "sheet": "台北小巨蛋", "sheets": ["台北小巨蛋"], "month": "4月", "date": "2027/04/16 (五)", "day_type": "weekday", "time": "19:00-22:00", "title": "國泰世華銀行張震嶽「跟著感覺走」2027台北演唱會 (加場)", "venue": "arena", "type": "concert", "category": "concert", "station": "捷運台北小巨蛋站", "headcount": 11500, "desc": "小巨蛋週五加場（17:30開放入場、19:00開演，結束時間推估約22:00），進場與下班尖峰交會，散場請加強站內動線引導。", "updated_at": "2026-12-07 07:21"}, {"sortKey": "20270417-arena-ayal2", "sheet": "台北小巨蛋", "sheets": ["台北小巨蛋"], "month": "4月", "date": "2027/04/17 (六)", "day_type": "weekend", "time": "19:00-22:00", "title": "國泰世華銀行張震嶽「跟著感覺走」2027台北演唱會 (D2)", "venue": "arena", "type": "concert", "category": "concert", "station": "捷運台北小巨蛋站", "headcount": 11500, "desc": "小巨蛋場次（17:30開放入場、19:00開演，結束時間推估約22:00），同日大巨蛋亦有IU演出，請留意轉乘站人潮疊加。", "updated_at": "2026-12-07 07:21"}, {"sortKey": "20270417-dome-iu", "sheet": "小區市集", "sheets": ["小區市集", "大巨蛋"], "month": "4月", "date": "2027/04/17 (六)", "day_type": "weekend", "time": "18:00-21:30", "title": "2027 IU WORLD TOUR CONCERT 台北大巨蛋場 (D1) 暨 張震嶽小巨蛋演唱會 (D1)", "venue": "dome", "type": "concert", "category": "concert", "station": "捷運國父紀念館站 / 捷運台北小巨蛋站", "headcount": 51000, "desc": "韓國國民天后IU攻佔大巨蛋首日，同晚張震嶽於小巨蛋開唱，國父紀念館站與小巨蛋站雙線啟動特級疏運。", "updated_at": "2026-12-07 11:48"}, {"sortKey": "20270417-dome-iu1", "sheet": "台北小巨蛋", "sheets": ["台北小巨蛋"], "month": "4月", "date": "2027/04/17 (六)", "day_type": "weekend", "time": "18:00-21:30", "title": "2027 IU WORLD TOUR CONCERT 台北大巨蛋演唱會 (D1)", "venue": "dome", "type": "concert", "category": "concert", "station": "捷運國父紀念館站", "headcount": 40000, "desc": "大巨蛋首場（18:00開演，結束時間推估約21:30），與小巨蛋同日開唱，散場高峰請啟動板南線加密班次與國父紀念館站分流管制。", "updated_at": "2026-12-07 07:21"}, {"sortKey": "20270418-arena-ayal3", "sheet": "台北小巨蛋", "sheets": ["台北小巨蛋"], "month": "4月", "date": "2027/04/18 (日)", "day_type": "weekend", "time": "16:30-19:30", "title": "國泰世華銀行張震嶽「跟著感覺走」2027台北演唱會 (D3)", "venue": "arena", "type": "concert", "category": "concert", "station": "捷運台北小巨蛋站", "headcount": 11500, "desc": "小巨蛋場次（15:00開放入場、16:30開演，結束時間推估約19:30），傍晚散場與假日人潮重疊，請維持站內出入口動線暢通。", "updated_at": "2026-12-07 07:21"}, {"sortKey": "20270418-dome-iu", "sheet": "小區市集", "sheets": ["小區市集", "大巨蛋"], "month": "4月", "date": "2027/04/18 (日)", "day_type": "weekend", "time": "17:00-20:30", "title": "2027 IU WORLD TOUR CONCERT 台北大巨蛋場 (D2) 暨 張震嶽小巨蛋演唱會 (D2)", "venue": "dome", "type": "concert", "category": "concert", "station": "捷運國父紀念館站 / 捷運台北小巨蛋站", "headcount": 51000, "desc": "IU大巨蛋與張震嶽小巨蛋雙演唱會次日，板南線與松山新店線晚間同步加密班距疏運。", "updated_at": "2026-12-07 11:48"}, {"sortKey": "20270418-dome-iu2", "sheet": "台北小巨蛋", "sheets": ["台北小巨蛋"], "month": "4月", "date": "2027/04/18 (日)", "day_type": "weekend", "time": "18:00-21:30", "title": "2027 IU WORLD TOUR CONCERT 台北大巨蛋演唱會 (D2)", "venue": "dome", "type": "concert", "category": "concert", "station": "捷運國父紀念館站", "headcount": 40000, "desc": "大巨蛋第二場（18:00開演，結束時間推估約21:30），週日晚間散場人潮集中往國父紀念館站及市政府站，請加強月台疏運。", "updated_at": "2026-12-07 07:21"}, {"sortKey": "20270419-moex-bar", "sheet": "升學、國考", "sheets": ["升學、國考"], "month": "4月", "date": "2027/04/19 (一)", "day_type": "weekday", "time": "08:30-17:30", "title": "116年司法官及律師考試（第1日）", "venue": "moex", "type": "exam", "category": "exam", "station": "捷運萬芳醫院站", "headcount": 12000, "desc": "考選部國家考試日程，木柵與萬芳醫院考區周邊上午進場及下午離場時段有考生與家長人流。", "updated_at": "2026-12-07 11:16"}, {"sortKey": "20270423-tmc-mj1", "sheet": "北流北藝活動", "sheets": ["北流北藝活動"], "month": "4月", "date": "2027/04/23 (五)", "day_type": "weekday", "time": "19:30-22:10", "title": "百老匯音樂劇《MJ 麥可・傑克森》 (第1場/首演場)", "venue": "tmc", "type": "concert", "category": "concert", "station": "捷運昆陽站", "headcount": 4500, "desc": "北流表演廳大型百老匯音樂劇（全長約155分鐘），22:10散場尖峰請加密板南線昆陽站班次。", "updated_at": "2026-12-03 11:38"}, {"sortKey": "20270424-dome-tvee1", "sheet": "校園活動與學期考試", "sheets": ["校園活動與學期考試"], "month": "4月", "date": "2027/04/24 (六)", "day_type": "weekend", "time": "08:30-17:40", "title": "116學年度四技二專統一入學測驗（第1日）", "venue": "various_tvet", "type": "exam", "category": "exam", "station": "捷運台北車站", "headcount": 30000, "desc": "【多考場分散，此為代表站點】116學年度統測第一日（考國文、英文及部分群類專業科目），考場分布於雙北多所技職與大專院校，各考區鄰近捷運站點留意考生輸運。", "updated_at": "2026-12-07 12:08"}, {"sortKey": "20270424-test_center-pcn", "sheet": "升學、國考", "sheets": ["升學、國考"], "month": "4月", "date": "2027/04/24 (六)", "day_type": "weekend", "time": "08:30-17:00", "title": "116年公務人員特種考試警察人員及一般警察人員考試（預估）", "venue": "test_center", "type": "exam", "category": "exam", "station": "捷運景美站、捷運木柵站、捷運新埔站", "headcount": 15000, "desc": "考選部國家考試，雙北考區主要集中於國家考場、滬江高中（景美站）、木柵高工（木柵站）及致理科大（新埔站），應考人眾多。", "updated_at": "2026-11-30 15:50"}, {"sortKey": "20270424-tmc-mj2", "sheet": "北流北藝活動", "sheets": ["北流北藝活動"], "month": "4月", "date": "2027/04/24 (六)", "day_type": "weekend", "time": "13:00-15:40", "title": "百老匯音樂劇《MJ 麥可・傑克森》 (第2場/午場)", "venue": "tmc", "type": "concert", "category": "concert", "station": "捷運昆陽站", "headcount": 4500, "desc": "北流表演廳週末午場，15:40散場人潮集中往昆陽站與南港站，加強月台引導。", "updated_at": "2026-12-03 11:38"}, {"sortKey": "20270425-dome-tvee2", "sheet": "校園活動與學期考試", "sheets": ["校園活動與學期考試"], "month": "4月", "date": "2027/04/25 (日)", "day_type": "weekend", "time": "08:30-17:30", "title": "116學年度四技二專統一入學測驗（第2日）", "venue": "various_tvet", "type": "exam", "category": "exam", "station": "捷運台北車站", "headcount": 30000, "desc": "【多考場分散，此為代表站點】116學年度統測第二日（考數學及專業科目），假日雙北各考場周邊交通與散場時段捷運人潮較為集中。", "updated_at": "2026-12-07 12:08"}, {"sortKey": "20270425-tmc-mj4", "sheet": "北流北藝活動", "sheets": ["北流北藝活動"], "month": "4月", "date": "2027/04/25 (日)", "day_type": "weekend", "time": "13:00-15:40", "title": "百老匯音樂劇《MJ 麥可・傑克森》 (第4場/午場)", "venue": "tmc", "type": "concert", "category": "concert", "station": "捷運昆陽站", "headcount": 4500, "desc": "北流表演廳週日下午場，15:40散場維持市民大道八段及昆陽站動線順暢。", "updated_at": "2026-12-03 11:38"}, {"sortKey": "20270430-tmc-mj5", "sheet": "北流北藝活動", "sheets": ["北流北藝活動"], "month": "4月", "date": "2027/04/30 (五)", "day_type": "weekday", "time": "13:00-15:40", "title": "百老匯音樂劇《MJ 麥可・傑克森》 (第5場/午場)", "venue": "tmc", "type": "concert", "category": "concert", "station": "捷運昆陽站", "headcount": 4500, "desc": "北流表演廳勞動節連假前夕午場，15:40散場銜接下班通勤潮，加強昆陽站分流。", "updated_at": "2026-12-03 11:38"}, {"sortKey": "20270501-school-tvet", "sheet": "升學、國考", "sheets": ["升學、國考"], "month": "5月", "date": "2027/05/01 (六)", "day_type": "weekend", "time": "08:00-17:30", "title": "116學年度四技二專統一入學測驗（第一天，預估）", "venue": "school", "type": "exam", "category": "exam", "station": "捷運忠孝新生站、捷運六張犁站、捷運板橋站、捷運新埔站", "headcount": 20000, "desc": "技職體系大型升學統測，雙北考場包含臺北科技大學（忠孝新生站）、喬治工商（六張犁站）、致理科大（新埔站）等，進場與散場人潮集中。", "updated_at": "2026-11-30 15:50"}, {"sortKey": "20270501-tmc-mj6", "sheet": "北流北藝活動", "sheets": ["北流北藝活動"], "month": "5月", "date": "2027/05/01 (六)", "day_type": "weekend", "time": "13:00-15:40", "title": "百老匯音樂劇《MJ 麥可・傑克森》 (第6場/午場)", "venue": "tmc", "type": "concert", "category": "concert", "station": "捷運昆陽站", "headcount": 4500, "desc": "北流表演廳連假晚場，21:10散場人潮眾多，建議加密板南線昆陽站班次。", "updated_at": "2026-12-03 11:38"}, {"sortKey": "20270502-school-tvet", "sheet": "升學、國考", "sheets": ["升學、國考"], "month": "5月", "date": "2027/05/02 (日)", "day_type": "weekend", "time": "08:00-17:30", "title": "116學年度四技二專統一入學測驗（第二天，預估）", "venue": "school", "type": "exam", "category": "exam", "station": "捷運忠孝新生站、捷運六張犁站、捷運板橋站、捷運新埔站", "headcount": 20000, "desc": "統測第二天專業科目考試，傍晚 17:30 結束後各考場鄰近捷運站將出現散場搭車高峰。", "updated_at": "2026-11-30 15:50"}, {"sortKey": "20270502-tmc-mj8", "sheet": "北流北藝活動", "sheets": ["北流北藝活動"], "month": "5月", "date": "2027/05/02 (日)", "day_type": "weekend", "time": "13:00-15:40", "title": "百老匯音樂劇《MJ 麥可・傑克森》 (第8場/最終場)", "venue": "tmc", "type": "concert", "category": "concert", "station": "捷運昆陽站", "headcount": 4500, "desc": "北流表演廳《MJ》台北最終場，15:40散場銜接連假收假車潮，加強昆陽站疏運。", "updated_at": "2026-12-03 11:38"}, {"sortKey": "20270508-dome-ntpc", "sheet": "校園活動與學期考試", "sheets": ["校園活動與學期考試"], "month": "5月", "date": "2027/05/08 (六)", "day_type": "weekend", "time": "08:00-14:00", "title": "新北市立板橋高級中學校慶暨運動會", "venue": "pcsh_campus", "type": "corporate", "category": "other", "station": "捷運府中站", "headcount": 3500, "desc": "新北市立板橋高中校慶活動，緊鄰捷運府中站，親師生與校友到場參與，中午至下午14:00左右活動結束後請留意捷運府中站周邊人潮。", "updated_at": "2026-12-07 12:08"}, {"sortKey": "20270513-tainex-taispo", "sheet": "小區市集", "sheets": ["小區市集"], "month": "5月", "date": "2027/05/13 (四)", "day_type": "weekday", "time": "10:00-18:00", "title": "2027台灣國際運動及健身展（TaiSPO，第1日）", "venue": "tainex", "type": "exhibit", "category": "other", "station": "捷運南港展覽館站", "headcount": 18000, "desc": "南港展覽館2館運動健身專業展首日，上午進場與傍晚離場人潮較集中，注意站體出入口動線。", "updated_at": "2026-12-07 11:16"}, {"sortKey": "20270514-tainex-taispo", "sheet": "小區市集", "sheets": ["小區市集"], "month": "5月", "date": "2027/05/14 (五)", "day_type": "weekday", "time": "10:00-18:00", "title": "2027台灣國際運動及健身展（TaiSPO，第2日）", "venue": "tainex", "type": "exhibit", "category": "other", "station": "捷運南港展覽館站", "headcount": 20000, "desc": "運動健身展第2日，下午至傍晚離場與週五下班人流交錯，南港展覽館站疏導需留意。", "updated_at": "2026-12-07 11:16"}, {"sortKey": "20270515-dome-cap1", "sheet": "校園活動與學期考試", "sheets": ["校園活動與學期考試"], "month": "5月", "date": "2027/05/15 (六)", "day_type": "weekend", "time": "08:20-16:40", "title": "116年國中教育會考（第1日）", "venue": "various_hs", "type": "exam", "category": "exam", "station": "捷運公館站", "headcount": 40000, "desc": "【多考場分散，此為代表站點】116年國中教育會考第一日（考社會、數學、國文、寫作測驗），考場遍布雙北各高中職，考生及陪考家長往返各考區鄰近捷運站人潮眾多。", "updated_at": "2026-12-07 12:08"}, {"sortKey": "20270515-school-cap", "sheet": "升學、國考", "sheets": ["升學、國考"], "month": "5月", "date": "2027/05/15 (六)", "day_type": "weekend", "time": "08:00-17:00", "title": "116年國中教育會考（第一天，預估）", "venue": "school", "type": "exam", "category": "exam", "station": "捷運中正紀念堂站、捷運大安站、捷運善導寺站、捷運板橋站、捷運永安市場站、捷運淡水站", "headcount": 52000, "desc": "雙北國中升學大型考試，考場遍及建國中學、師大附中、成功高中、板橋高中、中和高中（永安市場站轉乘）、淡江高中（淡水站）等，陪考家長與考生人潮龐大。", "updated_at": "2026-11-30 15:50"}, {"sortKey": "20270515-tainex-taispo", "sheet": "小區市集", "sheets": ["小區市集"], "month": "5月", "date": "2027/05/15 (六)", "day_type": "weekend", "time": "10:00-17:00", "title": "2027台灣國際運動及健身展（TaiSPO，第3日）", "venue": "tainex", "type": "exhibit", "category": "other", "station": "捷運南港展覽館站", "headcount": 25000, "desc": "週末參觀日，運動健身與戶外裝備參觀人潮增加，16:30後散場人潮較為集中。", "updated_at": "2026-12-07 11:16"}, {"sortKey": "20270516-dome-cap2", "sheet": "校園活動與學期考試", "sheets": ["校園活動與學期考試"], "month": "5月", "date": "2027/05/16 (日)", "day_type": "weekend", "time": "08:20-16:30", "title": "116年國中教育會考（第2日）", "venue": "various_hs", "type": "exam", "category": "exam", "station": "捷運公館站", "headcount": 40000, "desc": "【多考場分散，此為代表站點】116年國中教育會考第二日（考自然、英語閱讀、英語聽力），下午測驗結束後雙北各考區鄰近捷運站需注意散場疏運。", "updated_at": "2026-12-07 12:08"}, {"sortKey": "20270516-school-cap", "sheet": "升學、國考", "sheets": ["升學、國考"], "month": "5月", "date": "2027/05/16 (日)", "day_type": "weekend", "time": "08:00-12:30", "title": "116年國中教育會考（第二天，預估）", "venue": "school", "type": "exam", "category": "exam", "station": "捷運中正紀念堂站、捷運大安站、捷運善導寺站、捷運板橋站、捷運永安市場站、捷運淡水站", "headcount": 52000, "desc": "會考第二天進行自然與英語考科，中午 12:30 結束，散場時段雙北各考場鄰近捷運站將迎來搭車高峰。", "updated_at": "2026-11-30 15:50"}, {"sortKey": "20270522-tmc-tco1", "sheet": "北流北藝活動", "sheets": ["北流北藝活動"], "month": "5月", "date": "2027/05/22 (六)", "day_type": "weekend", "time": "19:30-21:45", "title": "TCO【閃亮亮系列】小時候的太空夢－張雨生時空旅行30週年紀念音樂會 (D1)", "venue": "tmc", "type": "concert", "category": "concert", "station": "捷運昆陽站", "headcount": 4500, "desc": "臺北市立國樂團北流表演廳首場演出，21:45散場加強昆陽站與南港站方向引導。", "updated_at": "2026-12-03 11:38"}, {"sortKey": "20270523-tmc-tco2", "sheet": "北流北藝活動", "sheets": ["北流北藝活動"], "month": "5月", "date": "2027/05/23 (日)", "day_type": "weekend", "time": "14:30-16:45", "title": "TCO【閃亮亮系列】小時候的太空夢－張雨生時空旅行30週年紀念音樂會 (D2)", "venue": "tmc", "type": "concert", "category": "concert", "station": "捷運昆陽站", "headcount": 4500, "desc": "臺北市立國樂團北流表演廳下午場，16:45散場維持昆陽站進站秩序。", "updated_at": "2026-12-03 11:38"}];
-        const LAST_UPDATED_AT = "2026/12/08 10:27";
 
-        // 主資料集 (純查詢唯讀模式)
+        // 狀態儲存 (自訂活動與使用者手動調整的 headcount)
+        window.cloudCustomEvents = JSON.parse(localStorage.getItem('custom_events_v6') || '[]');
+        window.eventHeadcounts = JSON.parse(localStorage.getItem('event_headcounts_v6') || '{}');
+
+        // 主資料集
         let masterEvents = [...BUILTIN_EVENTS];
 
         // 篩選狀態 (支援多選切換)
@@ -338,24 +418,53 @@
         let currentMonthDropdown = 'all';
         let currentMrtLines = ['all'];
         let currentDayTypes = ['all'];
+        let currentSortBy = 'date_asc';
         let searchQuery = '';
+
+        function getEffectiveHeadcountNumber(event) {
+            const customHc = window.eventHeadcounts[event.title];
+            const rawHc = customHc !== undefined ? customHc : event.headcount;
+            const num = parseInt(String(rawHc || '').replace(/\D/g, ''), 10);
+            return Number.isFinite(num) ? num : 0;
+        }
+
+        function sortEventsList(events) {
+            return events.sort((a, b) => {
+                if (currentSortBy === 'headcount_desc') {
+                    const diff = getEffectiveHeadcountNumber(b) - getEffectiveHeadcountNumber(a);
+                    if (diff !== 0) return diff;
+                } else if (currentSortBy === 'headcount_asc') {
+                    const ha = getEffectiveHeadcountNumber(a);
+                    const hb = getEffectiveHeadcountNumber(b);
+                    if (ha === 0 && hb > 0) return 1;
+                    if (hb === 0 && ha > 0) return -1;
+                    if (ha !== hb) return ha - hb;
+                }
+                return (a.sortKey || '').localeCompare(b.sortKey || '');
+            });
+        }
 
         // 捷運站點路線比對 (完整台北捷運全站點支援)
         function getStationLines(st) {
             const s = st || '';
             const lines = [];
+            // BL 板南線
             if (/國父紀念館|市政府|忠孝復興|忠孝敦化|忠孝新生|昆陽|南港|善導寺|台北車站|臺北車站|亞東醫院|永寧|土城|海山|府中|板橋|新埔|江子翠|龍山寺|西門|永春|後山埤|頂埔|南港展覽館/.test(s)) {
                 lines.push('BL');
             }
+            // G 松山新店線
             if (/小巨蛋|臺北小巨蛋|台北小巨蛋|萬隆|景美|公館|中山|雙連|松江南京|南京復興|南京三民|松山|北門|小南門|中正紀念堂|古亭|台電大樓|大坪林|七張|新店|新店區公所|小碧潭/.test(s)) {
                 lines.push('G');
             }
+            // R 淡水信義線
             if (/101|世貿|象山|劍潭|士林|石牌|中山|雙連|民權西路|台北車站|臺北車站|台大醫院|臺大醫院|中正紀念堂|大安|信義安和|圓山|淡水|紅樹林|竹圍|關渡|忠義|復興崗|北投|新北投|奇岩|唭哩岸|明德|芝山|大安森林公園|東門/.test(s)) {
                 lines.push('R');
             }
+            // BR 文湖線
             if (/科技大樓|木柵|萬芳醫院|萬芳社區|動物園|辛亥|麟光|六張犁|大安|南京復興|中山國中|松山機場|劍南路|西湖|港墘|文德|內湖|大湖公園|葫洲|東湖|南港軟體園區|南港展覽館|忠孝復興/.test(s)) {
                 lines.push('BR');
             }
+            // O 中和新蘆線
             if (/忠孝新生|松江南京|民權西路|大橋頭|行天宮|中山國小|東門|古亭|頂溪|永安市場|景安|南勢角|三重|菜寮|台北橋|先嗇宮|頭前庄|新莊|輔大|丹鳳|迴龍|三重國小|三和國中|徐匯中學|三民高中|蘆洲/.test(s)) {
                 lines.push('O');
             }
@@ -364,7 +473,8 @@
 
         function stationMatchesLine(station, line) {
             if (line === 'all') return true;
-            return getStationLines(station).includes(line);
+            const lines = getStationLines(station);
+            return lines.includes(line);
         }
 
         function getLineBadgesHTML(station) {
@@ -376,11 +486,12 @@
                 'BR': '#C48C31',
                 'O': '#F8B61C'
             };
-            return lines.map(l =>
-                `<span class="px-1.5 py-0.5 rounded text-[10px] font-black text-white inline-block shadow-2xs shrink-0" style="background-color: ${colorMap[l] || '#64748b'};">${l}</span>`
-            ).join('');
+            return lines.map(l => 
+                `<span class="px-1.5 py-0.5 rounded text-[10px] font-black text-white inline-block shadow-2xs" style="background-color: ${colorMap[l] || '#64748b'};">${l}</span>`
+            ).join(' ');
         }
 
+        // 活動月份數字萃取
         function extractMonthNumber(event) {
             if (event.date) {
                 const match = event.date.match(/\d{4}[\/\-](\d{1,2})/);
@@ -397,6 +508,7 @@
             return null;
         }
 
+        // 活頁簿場域樣式與圖示對照
         function getSheetStyle(sheetName) {
             const map = {
                 '小區市集': { icon: 'fa-basket-shopping', bg: 'bg-amber-50', text: 'text-amber-700', border: 'border-amber-200' },
@@ -410,57 +522,34 @@
             return map[sheetName] || { icon: 'fa-layer-group', bg: 'bg-slate-50', text: 'text-slate-700', border: 'border-slate-200' };
         }
 
+        // 活動四大類型名稱與徽章樣式
         function getTypeBadge(category) {
             if (category === 'baseball') {
-                return `<span class="px-2 py-0.5 rounded-md text-[11px] font-bold bg-amber-50 text-amber-800 border border-amber-200 inline-flex items-center gap-1"><span>⚾</span>棒球賽事</span>`;
+                return `<span class="px-2 py-0.5 rounded-md text-[11px] font-bold bg-amber-50 text-amber-800 border border-amber-200 flex items-center gap-1">
+                    <span>⚾</span> 棒球賽事
+                </span>`;
             } else if (category === 'concert') {
-                return `<span class="px-2 py-0.5 rounded-md text-[11px] font-bold bg-purple-50 text-purple-800 border border-purple-200 inline-flex items-center gap-1"><span>🎵</span>演唱會</span>`;
+                return `<span class="px-2 py-0.5 rounded-md text-[11px] font-bold bg-purple-50 text-purple-800 border border-purple-200 flex items-center gap-1">
+                    <span>🎵</span> 演唱會
+                </span>`;
             } else if (category === 'exam') {
-                return `<span class="px-2 py-0.5 rounded-md text-[11px] font-bold bg-emerald-50 text-emerald-800 border border-emerald-200 inline-flex items-center gap-1"><span>✍️</span>考試</span>`;
+                return `<span class="px-2 py-0.5 rounded-md text-[11px] font-bold bg-emerald-50 text-emerald-800 border border-emerald-200 flex items-center gap-1">
+                    <span>✍️</span> 考試(學期、國考)
+                </span>`;
             } else {
-                return `<span class="px-2 py-0.5 rounded-md text-[11px] font-bold bg-sky-50 text-sky-800 border border-sky-200 inline-flex items-center gap-1"><span>🎨</span>其他</span>`;
+                return `<span class="px-2 py-0.5 rounded-md text-[11px] font-bold bg-sky-50 text-sky-800 border border-sky-200 flex items-center gap-1">
+                    <span>🎨</span> 其他(展演/跨年等)
+                </span>`;
             }
         }
 
-        function formatHeadcountBadge(rawHeadcount) {
-            const num = parseInt(String(rawHeadcount || '').replace(/\D/g, ''), 10) || 0;
-            const label = num > 0 ? `${num.toLocaleString()} 人` : (rawHeadcount ? String(rawHeadcount) : '未估算');
-            let toneClass = 'bg-slate-50 text-cyan-900 border-slate-200';
-            let iconClass = 'text-cyan-700';
-            if (num >= 30000) {
-                toneClass = 'bg-rose-50 text-rose-800 border-rose-200';
-                iconClass = 'text-rose-600';
-            } else if (num >= 10000) {
-                toneClass = 'bg-amber-50 text-amber-900 border-amber-200';
-                iconClass = 'text-amber-600';
-            }
-            return `
-                <div class="inline-flex items-center gap-1.5 px-2.5 py-1 lg:px-3 lg:py-1.5 rounded-xl border ${toneClass} shrink-0">
-                    <i class="fa-solid fa-users ${iconClass} text-[11px]"></i>
-                    <span class="hidden lg:inline text-xs font-bold opacity-80">預估人數:</span>
-                    <span class="text-xs font-black whitespace-nowrap">${label}</span>
-                </div>
-            `;
-        }
-
-        function updateLastUpdatedDisplay() {
-            const el = document.getElementById('lastUpdatedText');
-            if (!el) return;
-            if (LAST_UPDATED_AT) {
-                el.textContent = LAST_UPDATED_AT;
-                return;
-            }
-            const latest = masterEvents
-                .map(e => e.updated_at || '')
-                .filter(Boolean)
-                .sort()
-                .pop();
-            el.textContent = latest ? latest.replace(/-/g, '/') : '已同步';
-        }
-
+        // 動態計算並更新工作表與月份數量
         function updateDynamicCounts() {
+            const allEvents = [...masterEvents, ...window.cloudCustomEvents];
+            
+            // 計算各活頁簿數量 (支援跨分頁活動)
             const sheetCounts = {};
-            masterEvents.forEach(e => {
+            allEvents.forEach(e => {
                 const sheets = e.sheets || [e.sheet];
                 sheets.forEach(s => {
                     sheetCounts[s] = (sheetCounts[s] || 0) + 1;
@@ -471,14 +560,17 @@
                 const targetSheet = tab.dataset.sheet;
                 const countSpan = tab.querySelector('.tab-count');
                 if (countSpan) {
-                    countSpan.textContent = targetSheet === 'all'
-                        ? `(${masterEvents.length})`
-                        : `(${sheetCounts[targetSheet] || 0})`;
+                    if (targetSheet === 'all') {
+                        countSpan.textContent = `(${allEvents.length})`;
+                    } else {
+                        countSpan.textContent = `(${sheetCounts[targetSheet] || 0})`;
+                    }
                 }
             });
 
+            // 更新月份下拉式選單各月計數
             const monthCounts = {};
-            masterEvents.forEach(e => {
+            allEvents.forEach(e => {
                 const m = extractMonthNumber(e);
                 if (m) monthCounts[m] = (monthCounts[m] || 0) + 1;
             });
@@ -487,99 +579,76 @@
             if (monthSelect) {
                 Array.from(monthSelect.options).forEach(opt => {
                     if (opt.value === 'all') {
-                        opt.textContent = `📅 各月份選擇 (共 ${masterEvents.length} 場)`;
+                        opt.textContent = `📅 各月份選擇 (下拉式切換，共 ${allEvents.length} 場)`;
                     } else {
                         const m = parseInt(opt.value, 10);
                         const count = monthCounts[m] || 0;
-                        const periodDesc = (m <= 2) ? '寒假' : (m <= 6) ? '上半年' : (m <= 8) ? '暑假' : '下半年';
+                        const periodDesc = (m >= 1 && m <= 2) ? '寒假' : (m >= 3 && m <= 6) ? '上半年' : (m >= 7 && m <= 8) ? '暑假' : '下半年';
                         opt.textContent = `${m}月 (${periodDesc} - ${count} 場)`;
                     }
                 });
             }
 
             const totalEl = document.getElementById('totalEventsCount');
-            if (totalEl) totalEl.textContent = masterEvents.length;
-            updateLastUpdatedDisplay();
+            if (totalEl) totalEl.textContent = allEvents.length;
         }
 
-        function updateMobileFilterIndicators() {
-            const labels = [];
-            const typeMap = { baseball: '棒球賽事', concert: '演唱會', exam: '考試', other: '其他' };
-            const periodMap = { h1: '上半年', summer: '暑假', h2: '下半年', winter: '寒假' };
-            const lineMap = { BL: '板南線', G: '松山新店線', R: '淡水信義線', BR: '文湖線', O: '中和新蘆線' };
-            const dayMap = { weekday: '平日', weekend: '假日' };
-
-            if (!currentTypes.includes('all')) currentTypes.forEach(t => labels.push(typeMap[t] || t));
-            if (currentMonthDropdown !== 'all') {
-                labels.push(`${currentMonthDropdown}月`);
-            } else if (!currentPeriods.includes('all')) {
-                currentPeriods.forEach(p => labels.push(periodMap[p] || p));
-            }
-            if (!currentMrtLines.includes('all')) currentMrtLines.forEach(l => labels.push(lineMap[l] || l));
-            if (!currentDayTypes.includes('all')) currentDayTypes.forEach(d => labels.push(dayMap[d] || d));
-
-            const countBadge = document.getElementById('activeFilterCountBadge');
-            const summaryBar = document.getElementById('activeFilterSummaryBar');
-            const chipsContainer = document.getElementById('activeFilterChips');
-            const panel = document.getElementById('advancedFiltersPanel');
-            const isPanelHidden = panel && panel.classList.contains('hidden');
-
-            if (countBadge) {
-                if (labels.length > 0) {
-                    countBadge.textContent = labels.length;
-                    countBadge.classList.remove('hidden');
-                } else {
-                    countBadge.classList.add('hidden');
-                }
-            }
-
-            if (summaryBar && chipsContainer) {
-                if (labels.length > 0 && isPanelHidden) {
-                    chipsContainer.innerHTML = labels.map(txt =>
-                        `<span class="px-2 py-0.5 rounded-md bg-cyan-50 text-cyan-800 border border-cyan-200 font-bold">${txt}</span>`
-                    ).join('');
-                    summaryBar.classList.remove('hidden');
-                } else {
-                    summaryBar.classList.add('hidden');
-                }
-            }
-        }
-
+        // 核心儀表板渲染
         function renderDashboard() {
+            const allEvents = [...masterEvents, ...window.cloudCustomEvents];
             const timeline = document.getElementById('timelineContainer');
             const emptyState = document.getElementById('emptyState');
             if (!timeline) return;
 
             timeline.innerHTML = '';
 
-            const filteredEvents = masterEvents.filter(event => {
+            // 執行篩選過濾
+            const filteredEvents = allEvents.filter(event => {
+                // 1. 活頁簿場域篩選 (支援跨分頁活動)
                 const eventSheets = event.sheets || [event.sheet];
                 const matchSheet = currentSheets.includes('all') || currentSheets.some(s => eventSheets.includes(s));
-                const matchType = currentTypes.includes('all') || currentTypes.includes(event.category);
-                const matchLine = currentMrtLines.includes('all') || currentMrtLines.some(line => stationMatchesLine(event.station, line));
 
-                const monthNum = extractMonthNumber(event);
-                let matchPeriod = false;
-                if (currentMonthDropdown !== 'all') {
-                    matchPeriod = (monthNum === parseInt(currentMonthDropdown, 10));
-                } else if (currentPeriods.includes('all')) {
-                    matchPeriod = true;
+                // 2. 活動類型篩選 (baseball / concert / exam / other)
+                const matchType = currentTypes.includes('all') || currentTypes.includes(event.category);
+
+                // 3. 捷運路線篩選
+                let matchLine = false;
+                if (currentMrtLines.includes('all')) {
+                    matchLine = true;
                 } else {
-                    if (currentPeriods.includes('h1') && monthNum >= 3 && monthNum <= 6) matchPeriod = true;
-                    if (currentPeriods.includes('summer') && (monthNum === 7 || monthNum === 8)) matchPeriod = true;
-                    if (currentPeriods.includes('h2') && monthNum >= 9 && monthNum <= 12) matchPeriod = true;
-                    if (currentPeriods.includes('winter') && (monthNum === 1 || monthNum === 2)) matchPeriod = true;
+                    matchLine = currentMrtLines.some(line => stationMatchesLine(event.station, line));
                 }
 
+                // 4. 月份期程篩選 (期程按鈕 + 下拉式選單)
+                const monthNum = extractMonthNumber(event);
+                let matchPeriod = false;
+
+                if (currentMonthDropdown !== 'all') {
+                    // 若有選擇指定月份下拉
+                    matchPeriod = (monthNum === parseInt(currentMonthDropdown, 10));
+                } else {
+                    // 依據期程標籤
+                    if (currentPeriods.includes('all')) {
+                        matchPeriod = true;
+                    } else {
+                        if (currentPeriods.includes('h1') && monthNum >= 3 && monthNum <= 6) matchPeriod = true;
+                        if (currentPeriods.includes('summer') && (monthNum === 7 || monthNum === 8)) matchPeriod = true;
+                        if (currentPeriods.includes('h2') && monthNum >= 9 && monthNum <= 12) matchPeriod = true;
+                        if (currentPeriods.includes('winter') && (monthNum === 1 || monthNum === 2)) matchPeriod = true;
+                    }
+                }
+
+                // 5. 時段型態 (平日/假日)
                 let matchDayType = false;
                 if (currentDayTypes.includes('all')) {
                     matchDayType = true;
                 } else {
-                    const isWeekend = (event.date || '').includes('(六)') || (event.date || '').includes('(日)') || event.day_type === 'weekend';
+                    const isWeekend = event.date.includes('(六)') || event.date.includes('(日)') || event.day_type === 'weekend';
                     if (currentDayTypes.includes('weekend') && isWeekend) matchDayType = true;
                     if (currentDayTypes.includes('weekday') && !isWeekend) matchDayType = true;
                 }
 
+                // 6. 搜尋關鍵字比對
                 const q = searchQuery.toLowerCase();
                 const matchSearch = !q || (
                     (event.title && event.title.toLowerCase().includes(q)) ||
@@ -592,106 +661,289 @@
                 return matchSheet && matchType && matchLine && matchPeriod && matchDayType && matchSearch;
             });
 
-            filteredEvents.sort((a, b) => (a.sortKey || '').localeCompare(b.sortKey || ''));
+            // 依目前排序方式排序（日期或活動人數）
+            sortEventsList(filteredEvents);
 
-            const fBadge = document.getElementById('filteredCountBadge');
-            if (fBadge) fBadge.textContent = filteredEvents.length;
+            // 更新統計卡數據
+            const filteredCount = filteredEvents.length;
+            const fBadge = document.getElementById("filteredCountBadge"); if (fBadge) fBadge.textContent = filteredCount;
 
-            updateMobileFilterIndicators();
+            let totalHeadcount = 0;
+            let weekendCount = 0;
+            const uniqueStations = new Set();
 
-            if (filteredEvents.length === 0) {
+            filteredEvents.forEach(e => {
+                const customHc = window.eventHeadcounts[e.title];
+                const rawHc = customHc !== undefined ? customHc : e.headcount;
+                const hcNum = parseInt(String(rawHc).replace(/\D/g, ''), 10) || 0;
+                totalHeadcount += hcNum;
+
+                if (e.date.includes('(六)') || e.date.includes('(日)') || e.day_type === 'weekend') {
+                    weekendCount++;
+                }
+
+                if (e.station) {
+                    e.station.split(/[、\/,，]/).forEach(s => {
+                        const cleanS = s.trim();
+                        if (cleanS) uniqueStations.add(cleanS);
+                    });
+                }
+            });
+
+            // document.getElementById('statTotalHeadcount');
+            // document.getElementById('statWeekendRatio'); // filteredCount > 0 ? `${Math.round((weekendCount / filteredCount) * 100)}%` : '0%';
+            // document.getElementById('statStationsCount');
+
+            if (filteredCount === 0) {
                 emptyState.classList.remove('hidden');
                 return;
             } else {
                 emptyState.classList.add('hidden');
             }
 
-            const fragment = document.createDocumentFragment();
-
+            // 渲染活動卡片
             filteredEvents.forEach(event => {
-                const card = document.createElement('article');
-                card.className = "bg-white p-4 sm:p-5 rounded-2xl border border-slate-200/90 hover:border-cyan-600 transition-all duration-200 hover:shadow-md flex flex-col lg:flex-row lg:items-center justify-between gap-3 lg:gap-4 group shadow-2xs";
+                const card = document.createElement('div');
+                card.className = "bg-white p-4 sm:p-5 rounded-2xl border border-slate-200/90 hover:border-cyan-600 transition-all duration-200 hover:shadow-md flex flex-col lg:flex-row lg:items-center justify-between gap-4 group relative shadow-2xs";
 
                 const sheetStyle = getSheetStyle(event.sheet);
+                const customHc = window.eventHeadcounts[event.title];
+                const displayHc = customHc !== undefined ? customHc : (event.headcount ? `${Number(event.headcount).toLocaleString()} 人` : '未估算');
                 const lineBadges = getLineBadgesHTML(event.station);
-                const headcountBadge = formatHeadcountBadge(event.headcount);
 
                 card.innerHTML = `
-                    <!-- 手機頂列 / 電腦左欄：日期、時間、站點 (手機右上直接顯示人數徽章) -->
-                    <div class="flex flex-col lg:min-w-[190px] lg:max-w-[220px] lg:pr-4 lg:border-r border-slate-100 gap-2">
-                        <div class="flex items-start justify-between gap-2">
-                            <div>
-                                <div class="text-slate-900 font-black text-sm flex items-center gap-1.5">
-                                    <i class="fa-regular fa-calendar-check text-cyan-700"></i>
-                                    <span>${event.date}</span>
-                                </div>
-                                <div class="text-xs text-slate-500 flex items-center gap-1.5 mt-0.5 font-medium">
-                                    <i class="fa-regular fa-clock text-slate-400"></i>
-                                    <span>${event.time || '全日展演'}</span>
-                                </div>
+                    <!-- 左側：日期、時間與捷運站 -->
+                    <div class="flex lg:flex-col items-start justify-between lg:justify-center min-w-[170px] pb-2 lg:pb-0 lg:pr-4 lg:border-r border-slate-100 gap-1.5">
+                        <div>
+                            <div class="text-slate-900 font-black text-sm flex items-center gap-1.5">
+                                <i class="fa-regular fa-calendar-check text-cyan-700"></i> ${event.date}
                             </div>
-                            <!-- 手機版人數徽章 -->
-                            <div class="lg:hidden">
-                                ${headcountBadge}
+                            <div class="text-xs text-slate-500 flex items-center gap-1 mt-0.5 font-medium">
+                                <i class="fa-regular fa-clock text-slate-400"></i> ${event.time || '全日展演'}
                             </div>
                         </div>
 
-                        <!-- 捷運站點標籤 (自然換行不擁擠) -->
-                        <div class="text-xs font-bold text-slate-700 bg-slate-50 px-2.5 py-1.5 rounded-xl border border-slate-200/80 flex flex-wrap items-center gap-1.5 leading-snug">
+                        <div class="text-xs font-bold text-slate-700 bg-slate-50 px-2.5 py-1 rounded-lg border border-slate-200 flex flex-wrap items-center gap-1 mt-1">
                             ${lineBadges}
                             <span class="text-slate-800">${event.station}</span>
                         </div>
                     </div>
 
-                    <!-- 中間主內容：標籤、活動標題、疏導說明 -->
-                    <div class="flex-1 space-y-2 min-w-0">
-                        <div class="flex flex-wrap items-center gap-1.5">
-                            <span class="px-2 py-0.5 rounded-md text-[11px] font-bold ${sheetStyle.bg} ${sheetStyle.text} border ${sheetStyle.border} inline-flex items-center gap-1">
+                    <!-- 中間：標籤、標題、疏導建議 -->
+                    <div class="flex-1 space-y-2">
+                        <div class="flex flex-wrap items-center gap-2">
+                            <!-- 活頁簿場域標籤 -->
+                            <span class="px-2 py-0.5 rounded-md text-[11px] font-bold ${sheetStyle.bg} ${sheetStyle.text} border ${sheetStyle.border} flex items-center gap-1">
                                 <i class="fa-solid ${sheetStyle.icon} text-[10px]"></i> ${event.sheet}
                             </span>
+
+                            <!-- 四大活動類型標籤 -->
                             ${getTypeBadge(event.category)}
+
+                            <!-- 活動標題 -->
+                            <h2 class="timeline-card-title font-black text-slate-900 text-base group-hover:text-cyan-700 transition tracking-tight">
+                                ${event.title}
+                            </h2>
                         </div>
 
-                        <h2 class="timeline-card-title font-black text-slate-900 text-base group-hover:text-cyan-700 transition tracking-tight leading-snug">
-                            ${event.title}
-                        </h2>
-
-                        <p class="text-xs text-slate-600 leading-relaxed font-normal bg-slate-50/80 p-2.5 rounded-xl border border-slate-100">
+                        <!-- 簡介與疏導說明 -->
+                        <p class="text-xs text-slate-600 leading-relaxed font-normal bg-slate-50/60 p-2 rounded-xl border border-slate-100">
                             <i class="fa-solid fa-circle-info text-cyan-600 mr-1"></i>${event.desc || '暫無額外備註說明'}
                         </p>
                     </div>
 
-                    <!-- 電腦版右欄：唯讀預估人數徽章 -->
-                    <div class="hidden lg:flex items-center justify-end shrink-0">
-                        ${headcountBadge}
+                    <!-- 右側：可編輯預估人數 -->
+                    <div class="flex items-center justify-between lg:justify-end gap-3 pt-3 lg:pt-0 border-t lg:border-t-0 border-slate-100">
+                        <div class="flex items-center gap-1.5 bg-slate-50 px-3 py-1.5 rounded-xl border border-slate-200 shadow-2xs">
+                            <i class="fa-solid fa-users text-cyan-700 text-xs"></i>
+                            <span class="text-xs font-bold text-slate-600 whitespace-nowrap">預估人數:</span>
+                            <input type="text" 
+                                value="${displayHc}" 
+                                placeholder="未填寫人次" 
+                                class="headcount-input text-xs font-black text-cyan-900 bg-white border border-slate-200 rounded-lg px-2.5 py-1 w-28 text-center focus:outline-none focus:border-cyan-600 focus:ring-1 focus:ring-cyan-600 shadow-inner"
+                                data-title="${event.title}"
+                            />
+                        </div>
                     </div>
                 `;
 
-                fragment.appendChild(card);
+                timeline.appendChild(card);
             });
 
-            timeline.appendChild(fragment);
+            // 綁定人數輸入保存
+            document.querySelectorAll('.headcount-input').forEach(input => {
+                const save = (e) => {
+                    const title = e.target.dataset.title;
+                    const val = e.target.value.trim();
+                    window.eventHeadcounts[title] = val;
+                    localStorage.setItem('event_headcounts_v6', JSON.stringify(window.eventHeadcounts));
+                    renderDashboard();
+                };
+                input.addEventListener('change', save);
+                input.addEventListener('keydown', (e) => {
+                    if (e.key === 'Enter') {
+                        save(e);
+                        e.target.blur();
+                    }
+                });
+            });
         }
 
-        // 若部署於網路空間且同目錄有最新 JSON，靜默載入同步 (本機雙擊開啟則直接使用內建快照)
-        async function tryAutoFetchJson() {
-            if (window.location.protocol === 'file:') return false;
+        // Excel 活頁簿資料解析核心 (SheetJS)
+        function parseExcelWorkbook(workbook) {
+            const eventsMap = new Map();
+            const sheetNames = workbook.SheetNames;
+
+            function normTitle(t) {
+                return (t || '').replace(/\(.*?\)|（.*?）|\[.*?\]|【.*?】|\d{4}年?|\d{2,3}學年度?/g, '')
+                               .replace(/[^\w\u4e00-\u9fa5]/g, '')
+                               .toLowerCase()
+                               .trim();
+            }
+
+            sheetNames.forEach(sheetName => {
+                if (sheetName === 'Index') return;
+                const ws = workbook.Sheets[sheetName];
+                if (!ws) return;
+                const rows = XLSX.utils.sheet_to_json(ws, { defval: '' });
+                
+                rows.forEach(r => {
+                    if (!r.title && !r.date && !r.sortKey) return;
+                    const sortKey = String(r.sortKey || '').trim();
+                    const month = String(r.month || '').trim();
+                    const date = String(r.date || '').trim();
+                    const day_type = String(r.day_type || '').trim();
+                    const time = String(r.time || '').trim();
+                    const title = String(r.title || '').trim();
+                    const venue = String(r.venue || '').trim();
+                    const rawType = String(r.type || '').trim();
+                    const station = String(r.station || '').trim();
+                    const headcount = r.headcount !== undefined && r.headcount !== '' ? r.headcount : 0;
+                    const desc = String(r.desc || '').trim();
+                    const updated_at = r.updated_at ? String(r.updated_at) : '';
+
+                    // 四大分類映射
+                    let category = 'other';
+                    if (rawType === 'baseball' || title.includes('棒球') || title.includes('賽事') || title.includes('CPBL')) {
+                        category = 'baseball';
+                    } else if (rawType === 'concert' || title.includes('演唱會') || title.includes('音樂') || title.includes('音樂劇') || title.includes('世界巡迴') || title.includes('巡演')) {
+                        category = 'concert';
+                    } else if (rawType === 'exam' || sheetName === '升學、國考' || title.includes('考試') || title.includes('學測') || title.includes('國考') || title.includes('特考')) {
+                        category = 'exam';
+                    } else {
+                        category = 'other';
+                    }
+
+                    // 智慧比對去重
+                    const normT = normTitle(title);
+                    let matchKey = null;
+                    if (sortKey && eventsMap.has(sortKey)) {
+                        matchKey = sortKey;
+                    } else {
+                        for (let [k, ev] of eventsMap.entries()) {
+                            if (ev.date === date && ev.station === station) {
+                                const evNorm = normTitle(ev.title);
+                                if (normT === evNorm || (normT.length >= 4 && normT.includes(evNorm)) || (evNorm.length >= 4 && evNorm.includes(normT))) {
+                                    matchKey = k;
+                                    break;
+                                }
+                            }
+                        }
+                    }
+
+                    if (matchKey) {
+                        const existing = eventsMap.get(matchKey);
+                        if (!existing.sheets.includes(sheetName)) existing.sheets.push(sheetName);
+                        if (desc.length > existing.desc.length) existing.desc = desc;
+                        if (headcount && headcount > existing.headcount) existing.headcount = headcount;
+                        if (updated_at > existing.updated_at) existing.updated_at = updated_at;
+                    } else {
+                        const dedupKey = sortKey || `${date}_${station}_${normT}`;
+                        eventsMap.set(dedupKey, {
+                            sortKey: sortKey || `${date}-${title}`,
+                            sheet: sheetName,
+                            sheets: [sheetName],
+                            month,
+                            date,
+                            day_type: day_type || (date.includes('(六)') || date.includes('(日)') ? 'weekend' : 'weekday'),
+                            time: time || '全日展演',
+                            title,
+                            venue,
+                            type: rawType,
+                            category,
+                            station,
+                            headcount,
+                            desc,
+                            updated_at
+                        });
+                    }
+                });
+            });
+
+            const parsedEvents = Array.from(eventsMap.values());
+            parsedEvents.sort((a, b) => (a.sortKey || '').localeCompare(b.sortKey || ''));
+            return parsedEvents;
+        }
+
+        // 讀取 Excel 檔案處理
+        function loadExcelFile(file) {
+            const reader = new FileReader();
+            reader.onload = function(e) {
+                try {
+                    const data = new Uint8Array(e.target.result);
+                    const workbook = XLSX.read(data, { type: 'array' });
+                    const loaded = parseExcelWorkbook(workbook);
+                    if (loaded.length > 0) {
+                        masterEvents = loaded;
+                        updateDataSourceStatus(`已載入本地上傳之【${file.name}】`, loaded.length);
+                        updateDynamicCounts();
+                        renderDashboard();
+                        alert(`✅ 成功讀取【${file.name}】！共載入 ${loaded.length} 筆活動紀錄。`);
+                    } else {
+                        alert('⚠️ 該 Excel 檔案中未找到有效的活動資料，請確認工作表格式。');
+                    }
+                } catch (err) {
+                    console.error('Excel 解析失敗:', err);
+                    alert('讀取 Excel 檔案失敗，請確認檔案未損壞且為標準 .xlsx 格式。');
+                }
+            };
+            reader.readAsArrayBuffer(file);
+        }
+
+        // 更新狀態橫幅文字
+        function updateDataSourceStatus(sourceText, count) {
+            const textEl = document.getElementById('dataSourceText');
+            const badgeEl = document.getElementById('dataStatusBadge');
+            if (textEl) {
+                textEl.innerHTML = `資料來源：<strong class="text-cyan-900 font-extrabold">${sourceText}</strong> (共 <span id="totalEventsCount">${count}</span> 筆活動排程)`;
+            }
+            if (badgeEl) {
+                badgeEl.textContent = '即時活頁簿同步中';
+            }
+        }
+
+        // 嘗試自動連網/同目錄 Fetch 讀取 捷運車站活動彙整v1.xlsx
+        async function tryAutoFetchExcel() {
             try {
-                const resp = await fetch('./捷運車站活動彙整v1.json', { cache: 'no-store' });
+                const resp = await fetch('./捷運車站活動彙整v1.xlsx', { cache: 'no-store' });
                 if (!resp.ok) return false;
-                const data = await resp.json();
-                if (Array.isArray(data) && data.length > 0) {
-                    masterEvents = data;
+                const buffer = await resp.arrayBuffer();
+                const workbook = XLSX.read(new Uint8Array(buffer), { type: 'array' });
+                const loaded = parseExcelWorkbook(workbook);
+                if (loaded.length > 0) {
+                    masterEvents = loaded;
+                    updateDataSourceStatus('捷運車站活動彙整v1.xlsx (目錄同名檔案即時同步)', loaded.length);
                     updateDynamicCounts();
                     renderDashboard();
                     return true;
                 }
             } catch (err) {
-                // 使用內建快照即可
+                console.log('本機 file:// 或同目錄無伺服器，直接使用內建快照資料庫。');
             }
             return false;
         }
 
+        // 多選標籤通用處理輔助函式
         function handleToggleFilter({ targetVal, selectedArray, allSelector, dataAttr, activeClasses, inactiveClasses }) {
             if (targetVal === 'all') {
                 selectedArray.length = 0;
@@ -712,6 +964,7 @@
                 }
             }
 
+            // 更新按鈕樣式
             document.querySelectorAll(allSelector).forEach(btn => {
                 const val = btn.dataset[dataAttr];
                 const isActive = selectedArray.includes(val);
@@ -727,7 +980,11 @@
             renderDashboard();
         }
 
-        // 事件綁定
+        // =================================================================
+        // 事件監聽器綁定
+        // =================================================================
+
+        // 1. 主要場域工作表按鈕切換 (Sheet Tabs)
         document.querySelectorAll('.sheet-tab').forEach(tab => {
             tab.addEventListener('click', () => {
                 handleToggleFilter({
@@ -741,6 +998,7 @@
             });
         });
 
+        // 2. 活動類型按鈕切換 (Activity Types)
         document.querySelectorAll('.filter-type').forEach(btn => {
             btn.addEventListener('click', () => {
                 handleToggleFilter({
@@ -754,11 +1012,12 @@
             });
         });
 
+        // 3. 月份期程按鈕切換 (Periods)
         document.querySelectorAll('.filter-period').forEach(btn => {
             btn.addEventListener('click', () => {
+                // 切換期程時，重置下拉式各月份選擇為全部
                 currentMonthDropdown = 'all';
-                const ms = document.getElementById('monthSelect');
-                if (ms) ms.value = 'all';
+                document.getElementById('monthSelect').value = 'all';
 
                 handleToggleFilter({
                     targetVal: btn.dataset.period,
@@ -771,11 +1030,13 @@
             });
         });
 
+        // 4. 下拉式各月份切換 (Month Dropdown)
         const monthSelect = document.getElementById('monthSelect');
         if (monthSelect) {
             monthSelect.addEventListener('change', (e) => {
                 currentMonthDropdown = e.target.value;
                 if (currentMonthDropdown !== 'all') {
+                    // 清空期程按鈕樣式，專注於指定月份
                     currentPeriods = ['custom_month'];
                     document.querySelectorAll('.filter-period').forEach(b => {
                         b.classList.remove('active', 'bg-cyan-50', 'text-cyan-700', 'border-cyan-200', 'font-bold');
@@ -793,6 +1054,7 @@
             });
         }
 
+        // 5. 受影響捷運路線按鈕切換 (MRT Lines)
         document.querySelectorAll('.filter-mrtline').forEach(btn => {
             btn.addEventListener('click', () => {
                 handleToggleFilter({
@@ -806,6 +1068,7 @@
             });
         });
 
+        // 6. 時段型態按鈕切換 (Day Types)
         document.querySelectorAll('.filter-daytype').forEach(btn => {
             btn.addEventListener('click', () => {
                 handleToggleFilter({
@@ -819,53 +1082,25 @@
             });
         });
 
-        // 關鍵字搜尋與清除
+        // 7. 關鍵字搜尋輸入
         const searchInput = document.getElementById('searchInput');
-        const clearSearchBtn = document.getElementById('clearSearchBtn');
         if (searchInput) {
             searchInput.addEventListener('input', (e) => {
                 searchQuery = e.target.value.trim();
-                if (clearSearchBtn) clearSearchBtn.classList.toggle('hidden', !searchQuery);
                 renderDashboard();
             });
         }
-        if (clearSearchBtn && searchInput) {
-            clearSearchBtn.addEventListener('click', () => {
-                searchInput.value = '';
-                searchQuery = '';
-                clearSearchBtn.classList.add('hidden');
+
+        // 7-2. 排序方式切換
+        const sortSelect = document.getElementById('sortSelect');
+        if (sortSelect) {
+            sortSelect.addEventListener('change', (e) => {
+                currentSortBy = e.target.value;
                 renderDashboard();
-                searchInput.focus();
             });
         }
 
-        // 手機版進階篩選展開/收合
-        const toggleFilterBtn = document.getElementById('toggleFilterBtn');
-        const advancedFiltersPanel = document.getElementById('advancedFiltersPanel');
-        const toggleFilterChevron = document.getElementById('toggleFilterChevron');
-        const collapseFilterDoneBtn = document.getElementById('collapseFilterDoneBtn');
-
-        function setFilterPanelOpen(isOpen) {
-            if (!advancedFiltersPanel || !toggleFilterBtn) return;
-            advancedFiltersPanel.classList.toggle('hidden', !isOpen);
-            toggleFilterBtn.setAttribute('aria-expanded', String(isOpen));
-            if (toggleFilterChevron) {
-                toggleFilterChevron.classList.toggle('rotate-180', isOpen);
-            }
-            updateMobileFilterIndicators();
-        }
-
-        if (toggleFilterBtn) {
-            toggleFilterBtn.addEventListener('click', () => {
-                const isCurrentlyHidden = advancedFiltersPanel.classList.contains('hidden');
-                setFilterPanelOpen(isCurrentlyHidden);
-            });
-        }
-        if (collapseFilterDoneBtn) {
-            collapseFilterDoneBtn.addEventListener('click', () => setFilterPanelOpen(false));
-        }
-
-        // 重置全部篩選
+        // 8. 重置全部篩選
         document.getElementById('resetFilters').addEventListener('click', () => {
             currentSheets = ['all'];
             currentTypes = ['all'];
@@ -873,10 +1108,11 @@
             currentMonthDropdown = 'all';
             currentMrtLines = ['all'];
             currentDayTypes = ['all'];
+            currentSortBy = 'date_asc';
             searchQuery = '';
             if (searchInput) searchInput.value = '';
-            if (clearSearchBtn) clearSearchBtn.classList.add('hidden');
             if (monthSelect) monthSelect.value = 'all';
+            if (sortSelect) sortSelect.value = 'date_asc';
 
             const resetGroup = (sel, dataAttr, act, inact) => {
                 document.querySelectorAll(sel).forEach(btn => {
@@ -899,12 +1135,275 @@
             renderDashboard();
         });
 
-        // 字體大小即時調整控制
+        // 9. 讀取 Excel 按鈕點擊
+        const loadExcelBtn = document.getElementById('loadExcelBtn');
+        const excelFileInput = document.getElementById('excelFileInput');
+        if (loadExcelBtn && excelFileInput) {
+            loadExcelBtn.addEventListener('click', () => excelFileInput.click());
+            excelFileInput.addEventListener('change', (e) => {
+                const file = e.target.files[0];
+                if (file) loadExcelFile(file);
+            });
+        }
+
+        // 10. 拖曳 Excel 檔案上傳監聽
+        const dropOverlay = document.getElementById('dropOverlay');
+        window.addEventListener('dragover', (e) => {
+            e.preventDefault();
+            dropOverlay.classList.remove('hidden');
+        });
+        dropOverlay.addEventListener('dragleave', (e) => {
+            e.preventDefault();
+            dropOverlay.classList.add('hidden');
+        });
+        dropOverlay.addEventListener('drop', (e) => {
+            e.preventDefault();
+            dropOverlay.classList.add('hidden');
+            const file = e.dataTransfer.files[0];
+            if (file && (file.name.endsWith('.xlsx') || file.name.endsWith('.xls'))) {
+                loadExcelFile(file);
+            } else {
+                alert('請上傳 .xlsx 或 .xls 格式的 Excel 檔案！');
+            }
+        });
+
+        // 11. 匯出目前篩選結果為 Excel (.xlsx)
+        document.getElementById('exportExcelBtn').addEventListener('click', () => {
+            const allEvents = [...masterEvents, ...window.cloudCustomEvents];
+            const filtered = allEvents.filter(event => {
+                const eventSheets = event.sheets || [event.sheet];
+                const matchSheet = currentSheets.includes('all') || currentSheets.some(s => eventSheets.includes(s));
+                const matchType = currentTypes.includes('all') || currentTypes.includes(event.category);
+                let matchLine = currentMrtLines.includes('all') || currentMrtLines.some(l => stationMatchesLine(event.station, l));
+                const monthNum = extractMonthNumber(event);
+                let matchPeriod = false;
+                if (currentMonthDropdown !== 'all') {
+                    matchPeriod = (monthNum === parseInt(currentMonthDropdown, 10));
+                } else {
+                    if (currentPeriods.includes('all')) matchPeriod = true;
+                    else {
+                        if (currentPeriods.includes('h1') && monthNum >= 3 && monthNum <= 6) matchPeriod = true;
+                        if (currentPeriods.includes('summer') && (monthNum === 7 || monthNum === 8)) matchPeriod = true;
+                        if (currentPeriods.includes('h2') && monthNum >= 9 && monthNum <= 12) matchPeriod = true;
+                        if (currentPeriods.includes('winter') && (monthNum === 1 || monthNum === 2)) matchPeriod = true;
+                    }
+                }
+                let matchDayType = currentDayTypes.includes('all') || 
+                    (currentDayTypes.includes('weekend') && (event.date.includes('(六)') || event.date.includes('(日)'))) ||
+                    (currentDayTypes.includes('weekday') && (!event.date.includes('(六)') && !event.date.includes('(日)')));
+                
+                const q = searchQuery.toLowerCase();
+                const matchSearch = !q || (
+                    (event.title && event.title.toLowerCase().includes(q)) ||
+                    (event.station && event.station.toLowerCase().includes(q))
+                );
+
+                return matchSheet && matchType && matchLine && matchPeriod && matchDayType && matchSearch;
+            });
+
+            if (filtered.length === 0) {
+                alert('目前篩選條件下無活動可匯出！');
+                return;
+            }
+
+            sortEventsList(filtered);
+
+            // 組織輸出工作表
+            const exportData = filtered.map((e, idx) => {
+                const customHc = window.eventHeadcounts[e.title];
+                return {
+                    '編號': idx + 1,
+                    '日期': e.date,
+                    '時段時間': e.time,
+                    '所屬場域活頁簿': e.sheet,
+                    '活動名稱': e.title,
+                    '活動類型': e.category === 'baseball' ? '棒球賽事' : e.category === 'concert' ? '演唱會' : e.category === 'exam' ? '考試(學期、國考)' : '其他(展演/跨年等)',
+                    '捷運站點': e.station,
+                    '預估人數': customHc !== undefined ? customHc : e.headcount,
+                    '活動簡介與疏導說明': e.desc
+                };
+            });
+
+            const wb = XLSX.utils.book_new();
+            const ws = XLSX.utils.json_to_sheet(exportData);
+            XLSX.utils.book_append_sheet(wb, ws, "篩選活動報表");
+            const dateStr = new Date().toISOString().slice(0, 10).replace(/-/g, '');
+            XLSX.writeFile(wb, `捷運活動篩選報表_${dateStr}.xlsx`);
+        });
+
+        // 12. 匯出 PDF 報表
+        document.getElementById('exportPdfBtn').addEventListener('click', () => {
+            const allEvents = [...masterEvents, ...window.cloudCustomEvents];
+            const filtered = allEvents.filter(event => {
+                const eventSheets = event.sheets || [event.sheet];
+                const matchSheet = currentSheets.includes('all') || currentSheets.some(s => eventSheets.includes(s));
+                const matchType = currentTypes.includes('all') || currentTypes.includes(event.category);
+                let matchLine = currentMrtLines.includes('all') || currentMrtLines.some(l => stationMatchesLine(event.station, l));
+                const monthNum = extractMonthNumber(event);
+                let matchPeriod = false;
+                if (currentMonthDropdown !== 'all') {
+                    matchPeriod = (monthNum === parseInt(currentMonthDropdown, 10));
+                } else {
+                    if (currentPeriods.includes('all')) matchPeriod = true;
+                    else {
+                        if (currentPeriods.includes('h1') && monthNum >= 3 && monthNum <= 6) matchPeriod = true;
+                        if (currentPeriods.includes('summer') && (monthNum === 7 || monthNum === 8)) matchPeriod = true;
+                        if (currentPeriods.includes('h2') && monthNum >= 9 && monthNum <= 12) matchPeriod = true;
+                        if (currentPeriods.includes('winter') && (monthNum === 1 || monthNum === 2)) matchPeriod = true;
+                    }
+                }
+                let matchDayType = currentDayTypes.includes('all') || 
+                    (currentDayTypes.includes('weekend') && (event.date.includes('(六)') || event.date.includes('(日)'))) ||
+                    (currentDayTypes.includes('weekday') && (!event.date.includes('(六)') && !event.date.includes('(日)')));
+                
+                const q = searchQuery.toLowerCase();
+                const matchSearch = !q || (
+                    (event.title && event.title.toLowerCase().includes(q)) ||
+                    (event.station && event.station.toLowerCase().includes(q))
+                );
+
+                return matchSheet && matchType && matchLine && matchPeriod && matchDayType && matchSearch;
+            });
+
+            if (filtered.length === 0) {
+                alert('目前篩選條件下無活動可匯出！');
+                return;
+            }
+
+            sortEventsList(filtered);
+
+            const container = document.createElement('div');
+            container.style.padding = '24px';
+            container.style.fontFamily = "'Noto Sans TC', sans-serif";
+            container.style.color = '#0f172a';
+            container.style.backgroundColor = '#ffffff';
+
+            let rowsHtml = '';
+            filtered.forEach((e, idx) => {
+                const customHc = window.eventHeadcounts[e.title];
+                const hc = customHc !== undefined ? customHc : (e.headcount ? `${Number(e.headcount).toLocaleString()} 人` : '未填寫');
+                rowsHtml += `
+                    <tr style="border-bottom: 1px solid #e2e8f0; ${idx % 2 === 1 ? 'background-color: #f8fafc;' : ''}">
+                        <td style="padding: 7px 8px; font-size: 10px; font-weight: bold; width: 95px;">${e.date}</td>
+                        <td style="padding: 7px 8px; font-size: 10px; color: #475569; width: 100px;">${e.time}</td>
+                        <td style="padding: 7px 8px; font-size: 10px; font-weight: bold; color: #0284c7;">${e.sheet}</td>
+                        <td style="padding: 7px 8px; font-size: 10px; font-weight: bold; color: #0f172a;">${e.title}</td>
+                        <td style="padding: 7px 8px; font-size: 10px; color: #334155;">${e.station}</td>
+                        <td style="padding: 7px 8px; font-size: 10px; color: #0e7490; font-weight: bold; text-align: right; width: 85px;">${hc}</td>
+                    </tr>
+                `;
+            });
+
+            const nowStr = new Date().toLocaleString('zh-TW', { hour12: false });
+            container.innerHTML = `
+                <div style="border-bottom: 2px solid #0891b2; padding-bottom: 10px; margin-bottom: 12px; display: flex; justify-content: space-between; align-items: flex-end;">
+                    <div>
+                        <h1 style="font-size: 17px; font-weight: 900; color: #0f172a; margin: 0;">台北捷運周邊大型活動派工與疏導報表</h1>
+                        <p style="font-size: 10px; color: #64748b; margin-top: 4px; margin-bottom: 0;">
+                            篩選結果共計 ${filtered.length} 場活動 ‧ 依據【捷運車站活動彙整v1.xlsx】資料庫即時產出
+                        </p>
+                    </div>
+                    <div style="text-align: right; font-size: 9px; color: #94a3b8;">
+                        匯出時間：${nowStr}
+                    </div>
+                </div>
+
+                <table style="width: 100%; border-collapse: collapse; text-align: left;">
+                    <thead>
+                        <tr style="background-color: #0f172a; color: #ffffff;">
+                            <th style="padding: 7px 8px; font-size: 10px; font-weight: bold;">日期</th>
+                            <th style="padding: 7px 8px; font-size: 10px; font-weight: bold;">時間</th>
+                            <th style="padding: 7px 8px; font-size: 10px; font-weight: bold;">場域活頁簿</th>
+                            <th style="padding: 7px 8px; font-size: 10px; font-weight: bold;">活動名稱</th>
+                            <th style="padding: 7px 8px; font-size: 10px; font-weight: bold;">連通捷運站</th>
+                            <th style="padding: 7px 8px; font-size: 10px; font-weight: bold; text-align: right;">預估人數</th>
+                        </tr>
+                    </thead>
+                    <tbody>
+                        ${rowsHtml}
+                    </tbody>
+                </table>
+            `;
+
+            const opt = {
+                margin:       [8, 8, 8, 8],
+                filename:     `捷運活動疏導報表_${new Date().toISOString().slice(0,10)}.pdf`,
+                image:        { type: 'jpeg', quality: 0.98 },
+                html2canvas:  { scale: 2, logging: false },
+                jsPDF:        { unit: 'mm', format: 'a4', orientation: 'portrait' }
+            };
+
+            html2pdf().set(opt).from(container).save();
+        });
+
+        // 13. 新增活動 Modal 控制
+        const modal = document.getElementById('addEventModal');
+        const addBtn = document.getElementById('addEventBtn');
+        const closeBtn = document.getElementById('closeModalBtn');
+        const cancelBtn = document.getElementById('cancelModalBtn');
+        const addForm = document.getElementById('addEventForm');
+
+        if (addBtn) addBtn.addEventListener('click', () => modal.classList.remove('hidden'));
+        if (closeBtn) closeBtn.addEventListener('click', () => modal.classList.add('hidden'));
+        if (cancelBtn) cancelBtn.addEventListener('click', () => modal.classList.add('hidden'));
+
+        if (addForm) {
+            addForm.addEventListener('submit', (e) => {
+                e.preventDefault();
+                const rawDate = document.getElementById('formDate').value.trim();
+                const title = document.getElementById('formTitle').value.trim();
+                const sheet = document.getElementById('formSheet').value;
+                const category = document.getElementById('formType').value;
+                const time = document.getElementById('formTime').value.trim() || '全日展演';
+                const station = document.getElementById('formStation').value.trim();
+                const headcount = parseInt(document.getElementById('formHeadcount').value.trim(), 10) || 10000;
+                const desc = document.getElementById('formDesc').value.trim() || '使用者新增活動記錄';
+
+                let sortKey = `custom-${Date.now()}`;
+                const dateMatch = rawDate.match(/(\d{4})[\/\-](\d{2})[\/\-](\d{2})/);
+                if (dateMatch) {
+                    sortKey = `${dateMatch[1]}${dateMatch[2]}${dateMatch[3]}-custom`;
+                }
+
+                const newEvent = {
+                    sortKey,
+                    sheet,
+                    month: dateMatch ? `${parseInt(dateMatch[2], 10)}月` : '自訂月份',
+                    date: rawDate,
+                    day_type: (rawDate.includes('(六)') || rawDate.includes('(日)')) ? 'weekend' : 'weekday',
+                    time,
+                    title,
+                    venue: 'custom',
+                    type: category,
+                    category,
+                    station,
+                    headcount,
+                    desc,
+                    updated_at: new Date().toISOString().slice(0, 16).replace('T', ' ')
+                };
+
+                window.cloudCustomEvents.push(newEvent);
+                localStorage.setItem('custom_events_v6', JSON.stringify(window.cloudCustomEvents));
+                window.eventHeadcounts[title] = `${headcount.toLocaleString()} 人`;
+                localStorage.setItem('event_headcounts_v6', JSON.stringify(window.eventHeadcounts));
+
+                modal.classList.add('hidden');
+                addForm.reset();
+                updateDynamicCounts();
+                renderDashboard();
+                alert('✅ 新增活動成功！');
+            });
+        }
+
+        
+        // =================================================================
+        // 字體大小即時調整控制 (Font Size Controls)
+        // =================================================================
         const fontSizeBtns = document.querySelectorAll('.font-size-btn');
         function applyFontSize(size) {
             document.documentElement.classList.remove('font-sm', 'font-md', 'font-lg', 'font-xl');
             document.documentElement.classList.add(`font-${size}`);
-            localStorage.setItem('preferred_font_size_mobile_v6', size);
+            localStorage.setItem('preferred_font_size', size);
 
             fontSizeBtns.forEach(btn => {
                 if (btn.dataset.size === size) {
@@ -921,26 +1420,15 @@
             btn.addEventListener('click', () => applyFontSize(btn.dataset.size));
         });
 
-        // 回頂部浮動按鈕
-        const backToTopBtn = document.getElementById('backToTopBtn');
-        window.addEventListener('scroll', () => {
-            if (!backToTopBtn) return;
-            backToTopBtn.classList.toggle('hidden', window.scrollY < 320);
-        }, { passive: true });
-        if (backToTopBtn) {
-            backToTopBtn.addEventListener('click', () => {
-                window.scrollTo({ top: 0, behavior: 'smooth' });
-            });
-        }
-
-        // 初始化
-        const initialFontSize = localStorage.getItem('preferred_font_size_mobile_v6') || 'md';
+        // 初始化字體大小
+        const initialFontSize = localStorage.getItem('preferred_font_size') || 'md';
         applyFontSize(initialFontSize);
 
+        // 初始化載入
         document.addEventListener('DOMContentLoaded', async () => {
             updateDynamicCounts();
             renderDashboard();
-            await tryAutoFetchJson();
+            await tryAutoFetchExcel();
         });
     </script>
 </body>
